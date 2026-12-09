@@ -573,7 +573,8 @@ function openAI(){
   <div class="shh"><b>✨ Catat dengan AI</b><button class="x" onclick="closeForm()">✕</button></div>
   <p class="mut">Foto struk/nota, screenshot m-banking, atau tulisan tangan. Bisa juga ketik bebas, mis. "kemarin makan siang 35rb, bensin 50rb".</p>
   <input type="file" id="ai_file" accept="image/*" hidden onchange="pilihFoto(this)">
-  <button class="btn out" onclick="document.getElementById('ai_file').click()">📷 Pilih / ambil foto</button>
+  <input type="file" id="ai_cam" accept="image/*" capture="environment" hidden onchange="pilihFoto(this)">
+<div style="display:flex;gap:8px"><button class="btn out" onclick="document.getElementById('ai_cam').click()">📸 Foto sekarang</button><button class="btn out" onclick="document.getElementById('ai_file').click()">🖼️ Dari galeri</button></div>
   <div id="ai_prev"></div>
   <label>Atau ketik teks</label>
   <textarea id="ai_txt" rows="3" maxlength="2000" placeholder="Contoh: gajian 5jt, beli pulsa 50rb"></textarea>
