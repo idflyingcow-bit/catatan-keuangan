@@ -680,9 +680,9 @@ async function simpanAI(){
   if(!rows.length)return toast('Tidak ada yang dicentang');
   const btn=$('#rv_save');btn.disabled=true;
   const {error}=await sb.from('transactions').insert(rows);
-  if(error){btn.disabled=false;return toast(pesan(error))}
+  if(error){btn.disabled=false;return alert('Gagal menyimpan: '+pesan(error))}
   const d=pd(rows[0].tanggal);S.bulan=new Date(d.getFullYear(),d.getMonth(),1);
-  A.items=[];closeForm();toast(rows.length+' transaksi tersimpan ✓');
+  A.items=[];S.tab='riwayat';S.filter='semua';closeForm();
   await loadTx();render();
 }if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
 </body>
