@@ -1433,6 +1433,167 @@ const _hsD=htmlSaya;
 htmlSaya=function(){
   return _hsD().replace('Tanya Mumu / Bantuan</button>','Tanya Mumu / Bantuan</button><button class="btn out" onclick="mumuReset()">↩ Posisi awal Mumu</button>');
 };
-MU_TIPS.push('Mumu menutupi sesuatu? Seret aku ke mana saja kamu mau 👆');</script>
+MU_TIPS.push('Mumu menutupi sesuatu? Seret aku ke mana saja kamu mau 👆');/* ===== TAHAP 11: TRANSFER ANTAR REKENING ===== */
+document.head.insertAdjacentHTML('beforeend',`<style>
+.tfbtn{width:100%;padding:12px;border-radius:12px;border:1px dashed #3B82F6;background:rgba(59,130,246,.1);color:#3B82F6;font-weight:600;cursor:pointer;margin:8px 0 0}
+.swp{display:block;margin:2px auto;padding:6px 16px;border-radius:20px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:14px}
+</style>`);
+S.tf=[];
+let TFS={id:null};
+
+/* --- muat transfer bulan yang dibuka --- */
+const _ltx11=loadTx;
+loadTx=async function(){
+  await _ltx11.apply(this,arguments);
+  const y=S.bulan.getFullYear(),m=S.bulan.getMonth();
+  const {data,error}=await sb.from('transfers').select('*').eq('book_id',S.bookId)
+    .gte('tanggal',ymd(new Date(y,m,1))).lte('tanggal',ymd(new Date(y,m+1,0)))
+    .order('tanggal',{ascending:false}).order('created_at',{ascending:false});
+  S.tf=error?[]:data;
+};
+
+/* --- realtime ikut memantau transfer --- */
+subscribe=function(){
+  if(S.ch)sb.removeChannel(S.ch);
+  S.ch=sb.channel('buku');
+  ['transactions','transfers','accounts','categories','book_members','budgets'].forEach(t=>
+    S.ch.on('postgres_changes',{event:'*',schema:'public',table:t},()=>refresh()));
+  S.ch.subscribe();
+};
+
+/* --- Riwayat: transaksi + transfer (transfer tidak masuk total) --- */
+htmlRiwayat=function(){
+  const cm=Object.fromEntries(S.cats.map(c=>[c.id,c])),am=Object.fromEntries(S.accts.map(a=>[a.id,a]));
+  const nm=Object.fromEntries(S.members.map(m=>[m.user_id,m.profiles?.nama||'?']));
+  const okF=u=>S.filter=='semua'||(S.filter=='saya'?u===S.user.id:u!==S.user.id);
+  const oleh=u=>u===S.user.id?'Kamu':(nm[u]||'Pasangan');
+  const L=S.tx.filter(t=>okF(t.created_by)),TF=(S.tf||[]).filter(t=>okF(t.created_by));
+  let ex=0,inc=0;L.forEach(t=>t.tipe=='pengeluaran'?ex+=t.nominal:inc+=t.nominal);
+  const g={};
+  L.forEach(t=>(g[t.tanggal]=g[t.tanggal]||[]).push({k:'t',x:t}));
+  TF.forEach(t=>(g[t.tanggal]=g[t.tanggal]||[]).push({k:'f',x:t}));
+  let banner='';
+  try{
+    if(typeof budStat==='function'){
+      const st=budStat();
+      const o=st.rows.filter(r=>r.b>0&&r.s>r.b).length+(st.total>0&&st.spent>st.total?1:0);
+      const u=st.usesBudget?st.rows.filter(r=>!r.b&&r.s>0&&r.c.id).length:0;
+      if(o||u){
+        const tx=[o?`🚨 ${o} anggaran terlampaui`:'',u?`ℹ️ ${u} pos belum dianggarkan`:''].filter(Boolean).join(' · ');
+        banner=`<div onclick="S.tab='laporan';S.lap='anggaran';render()" style="margin:10px 16px 0;padding:10px 12px;border-radius:10px;background:rgba(229,72,77,.12);border:1px solid var(--red);font-size:13px;cursor:pointer">${tx} · <b>Lihat</b></div>`;
+      }
+    }
+  }catch(e){}
+  let h=`<div class="hdr"><div class="mon"><button onclick="gantiBulan(-1)">‹</button><b>${MON[S.bulan.getMonth()]} ${S.bulan.getFullYear()}</b><button onclick="gantiBulan(1)">›</button></div>
+  <div class="sum"><div>Pengeluaran<b>${rp(ex)}</b></div><div>Pemasukan<b>${rp(inc)}</b></div><div>Saldo<b>${rp(inc-ex)}</b></div></div></div>${banner}
+  <div class="flt">${[['semua','Semua'],['saya','Saya'],['pasangan','Pasangan']].map(([k,v])=>`<button class="${S.filter==k?'on':''}" onclick="setFilter('${k}')">${v}</button>`).join('')}</div>`;
+  const days=Object.keys(g).sort().reverse();
+  if(!days.length)return h+`<div class="empty"><div class="logo">📭</div>Belum ada transaksi.<br>Ketuk tombol + hijau untuk mencatat.</div>`;
+  days.forEach(d=>{
+    const dt=pd(d);let e=0,i=0;
+    g[d].forEach(o=>{if(o.k==='t')o.x.tipe=='pengeluaran'?e+=o.x.nominal:i+=o.x.nominal});
+    h+=`<div class="day"><span>${dt.getDate()} ${MON[dt.getMonth()].slice(0,3)} · ${HARI[dt.getDay()]}</span><span>${e?'Keluar '+rp(e):''} ${i?'Masuk '+rp(i):''}</span></div>`;
+    g[d].sort((a,b)=>String(b.x.created_at).localeCompare(String(a.x.created_at))).forEach(o=>{
+      const t=o.x;
+      if(o.k==='f'){
+        h+=`<div class="row" onclick="openTf('${t.id}')"><div class="ic" style="background:rgba(59,130,246,.18)">🔄</div>
+        <div class="mid"><b>Transfer</b><span>${esc(t.catatan||'')}</span><span>${esc(am[t.from_account]?.nama||'?')} → ${esc(am[t.to_account]?.nama||'?')} · dicatat oleh ${esc(oleh(t.created_by))}</span></div>
+        <div class="amt" style="color:#3B82F6">${rp(t.nominal)}</div></div>`;
+      }else{
+        const c=cm[t.category_id]||{nama:'Tanpa kategori',ikon:'📦',warna:'#94A3B8'};
+        h+=`<div class="row" onclick="openForm('${t.id}')"><div class="ic" style="background:${esc(c.warna)}33">${c.ikon}</div>
+        <div class="mid"><b>${esc(c.nama)}</b><span>${esc(t.catatan||'')}</span><span>${esc(am[t.account_id]?.nama||'')} · dicatat oleh ${esc(oleh(t.created_by))}</span></div>
+        <div class="amt ${t.tipe=='pengeluaran'?'neg':'pos'}">${t.tipe=='pengeluaran'?'-':'+'}${rp(t.nominal)}</div></div>`;
+      }
+    });
+  });
+  return h;
+};
+
+/* --- tombol Transfer di form + --- */
+const _of11=openForm;
+openForm=function(id){
+  _of11(id);
+  if(id)return;
+  const html='<button class="tfbtn" onclick="openTf()">🔄 Transfer antar rekening</button>';
+  const b=document.querySelector('#sheet .aibtn');
+  if(b)b.insertAdjacentHTML('afterend',html);
+  else{const hh=document.querySelector('#sheet .shh');if(hh)hh.insertAdjacentHTML('afterend',html)}
+};
+
+/* --- form transfer --- */
+function openTf(id){
+  if(S.accts.length<2)return toast('Buat minimal 2 rekening dulu di Laporan → Rekening');
+  const t=id?(S.tf||[]).find(x=>x.id===id):null;
+  TFS.id=t?t.id:null;
+  const opt=sel=>S.accts.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${esc(a.nama)}</option>`).join('');
+  const from=t?t.from_account:S.accts[0].id,to=t?t.to_account:S.accts[1].id;
+  $('#sheet').innerHTML=`<div class="ov" onclick="closeForm()"></div><div class="sh">
+  <div class="shh"><b>${t?'Ubah':'Tambah'} Transfer</b><button class="x" onclick="closeForm()">✕</button></div>
+  <p class="mut">Memindahkan uang antar rekening. Tidak dihitung sebagai pemasukan maupun pengeluaran.</p>
+  <label>Dari rekening</label><select id="tf_from">${opt(from)}</select>
+  <button class="swp" onclick="swapTf()">⇅ Tukar</button>
+  <label>Ke rekening</label><select id="tf_to">${opt(to)}</select>
+  <label>Nominal</label><div class="nom"><span>Rp</span><input id="tf_nom" inputmode="numeric" placeholder="0" oninput="fmtNom(this)" value="${t?fmt(t.nominal):''}"></div>
+  <label>Tanggal</label><input type="date" id="tf_tgl" value="${t?t.tanggal:ymd(new Date())}">
+  <label>Catatan</label><input id="tf_cat" maxlength="200" placeholder="Opsional, mis. jatah bulanan" value="${esc(t?.catatan||'')}">
+  <button class="btn" id="tf_save" onclick="saveTf()">Simpan</button>
+  ${t?'<button class="btn del" onclick="delTf()">Hapus</button>':''}</div>`;
+}
+function swapTf(){const a=$('#tf_from'),b=$('#tf_to'),v=a.value;a.value=b.value;b.value=v}
+async function saveTf(){
+  const nominal=parseInt(($('#tf_nom').value||'').replace(/\D/g,''),10);
+  const from=$('#tf_from').value,to=$('#tf_to').value,tgl=$('#tf_tgl').value;
+  if(!(nominal>0))return toast('Isi nominal dulu');
+  if(from===to)return toast('Rekening asal dan tujuan harus berbeda');
+  if(!tgl)return toast('Isi tanggal');
+  const p={book_id:S.bookId,from_account:from,to_account:to,nominal,tanggal:tgl,catatan:$('#tf_cat').value.trim()||null};
+  const btn=$('#tf_save');btn.disabled=true;
+  const r=TFS.id?await sb.from('transfers').update(p).eq('id',TFS.id):await sb.from('transfers').insert(p);
+  if(r.error){btn.disabled=false;return toast(pesan(r.error))}
+  const d=pd(tgl);S.bulan=new Date(d.getFullYear(),d.getMonth(),1);
+  closeForm();toast('Transfer tersimpan ✓');
+  await loadBase();await loadTx();render();
+}
+async function delTf(){
+  if(!confirm('Hapus transfer ini?'))return;
+  const {error}=await sb.from('transfers').delete().eq('id',TFS.id);
+  if(error)return toast(pesan(error));
+  closeForm();toast('Transfer dihapus');
+  await loadBase();await loadTx();render();
+}
+
+/* --- ekspor CSV ikut memuat transfer --- */
+ekspor=async function(){
+  toast('Menyiapkan file…');
+  const ambil=async tbl=>{
+    let all=[],from=0;
+    for(;;){
+      const {data,error}=await sb.from(tbl).select('*').eq('book_id',S.bookId).order('tanggal').order('id').range(from,from+999);
+      if(error)throw error;
+      all=all.concat(data);if(data.length<1000)break;from+=1000;
+    }
+    return all;
+  };
+  let tx,tf;
+  try{tx=await ambil('transactions');tf=await ambil('transfers')}catch(e){return toast(pesan(e))}
+  const cm=Object.fromEntries(S.cats.map(c=>[c.id,c.nama])),am=Object.fromEntries(S.accts.map(a=>[a.id,a.nama])),
+        nm=Object.fromEntries(S.members.map(m=>[m.user_id,m.profiles?.nama||'?']));
+  const q=v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+  const rows=[
+    ...tx.map(t=>({d:t.tanggal,c:t.created_at,l:[t.tanggal,t.tipe,q(cm[t.category_id]||''),q(am[t.account_id]||''),t.nominal,q(t.catatan),q(nm[t.created_by]||'')].join(';')})),
+    ...tf.map(t=>({d:t.tanggal,c:t.created_at,l:[t.tanggal,'transfer','',q((am[t.from_account]||'?')+' → '+(am[t.to_account]||'?')),t.nominal,q(t.catatan),q(nm[t.created_by]||'')].join(';')}))
+  ].sort((a,b)=>a.d===b.d?String(a.c).localeCompare(String(b.c)):a.d.localeCompare(b.d));
+  const lines=[['Tanggal','Tipe','Kategori','Rekening','Nominal','Catatan','Dicatat oleh'].join(';'),...rows.map(r=>r.l)];
+  const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='keuangan-'+ymd(new Date())+'.csv';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  toast('CSV diunduh ✓ ('+rows.length+' baris)');
+};
+
+/* --- bantuan Mumu --- */
+try{
+  MU_HELP.push(['Cara transfer antar rekening','<ol><li>Ketuk <b>+</b> lalu <b>🔄 Transfer antar rekening</b>.</li><li>Pilih rekening asal dan tujuan, isi nominal, lalu <b>Simpan</b>.</li></ol><p>Transfer hanya memindahkan saldo. Tidak dihitung sebagai pemasukan atau pengeluaran, jadi grafik dan anggaran tetap benar.</p>']);
+}catch(e){}</script>
 </body>
 </html>
