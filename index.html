@@ -801,6 +801,260 @@ function htmlTren(){
     <div style="font-size:13px;margin:6px 0 2px">${info||'&nbsp;'}</div>
     ${svg(H2,g2+`<path d="${area}" fill="rgba(229,72,77,.12)"/>`+avgLine+`<path d="${d}" fill="none" stroke="#E5484D" stroke-width="2.5" stroke-linecap="round"/>`+pts)}
     <div class="mut" style="text-align:center">${avg>0?'Garis putus-putus: rata-rata '+rp(Math.round(avg))+' per bulan':'&nbsp;'}</div></div>`);
-}</script>
+}/* ===== TAHAP 8: ANGGARAN, PERINGATAN, REALISASI ===== */
+S.rzn=6;S.rzp='all';S.rz=null;S.rzsel=null;S.rzl=false;S.over=new Set();S.selfUntil=0;
+
+const rb8=n=>{n=Math.abs(n);
+  if(n>=1e9)return (n/1e9).toFixed(1).replace('.0','').replace('.',',')+' M';
+  if(n>=1e6)return (n/1e6).toFixed(1).replace('.0','').replace('.',',')+' jt';
+  if(n>=1e3)return Math.round(n/1e3)+' rb';
+  return String(Math.round(n))};
+function nice8(m){
+  if(!(m>0))return 1;
+  const p=Math.pow(10,Math.floor(Math.log10(m))),f=m/p;
+  return [1,1.2,1.5,2,2.5,3,4,5,6,8,10].find(x=>f<=x+1e-9)*p;
+}
+
+/* --- hitung status anggaran bulan yang sedang dibuka --- */
+function budStat(){
+  const E=S.tx.filter(t=>t.tipe==='pengeluaran'),by={};
+  E.forEach(t=>{const k=t.category_id||'x';by[k]=(by[k]||0)+t.nominal});
+  const rows=S.cats.filter(c=>c.tipe==='pengeluaran').map(c=>{
+    const b=S.budgets.find(x=>x.category_id===c.id);
+    return {c,b:b?b.nominal:0,s:by[c.id]||0}});
+  if(by.x)rows.push({c:{id:null,nama:'Tanpa kategori',ikon:'📦',warna:'#94A3B8'},b:0,s:by.x});
+  const tb=S.budgets.find(x=>!x.category_id);
+  return {rows,total:tb?tb.nominal:0,sumB:rows.reduce((a,r)=>a+r.b,0),spent:jml(E),usesBudget:S.budgets.length>0};
+}
+function overSet(){
+  const st=budStat(),s=new Set(),ym=S.bulan.getFullYear()+'-'+pad(S.bulan.getMonth()+1);
+  st.rows.forEach(r=>{if(r.b>0&&r.s>r.b&&r.c.id)s.add(ym+'|c:'+r.c.id)});
+  if(st.total>0&&st.spent>st.total)s.add(ym+'|total');
+  return s;
+}
+
+/* --- tab Laporan: Analisis | Anggaran | Rekening --- */
+const _ha8=htmlAnalisis,_hrk8=htmlRekening;
+htmlLaporan=function(){
+  const l=S.lap;
+  const b=(k,t)=>`<button class="${l==k?'on':''}" onclick="S.lap='${k}';render()">${t}</button>`;
+  let body;
+  if(l==='anggaran')body=htmlAnggaran();
+  else if(l==='rekening')body=_hrk8();
+  else{const h=_ha8(),mk='<div class="card"><div class="shh"><b>Anggaran bulanan</b>',i=h.indexOf(mk);body=i<0?h:h.slice(0,i)}
+  return `<div class="hdr"><div class="mon"><b>Laporan</b></div><div class="htog">${b('analisis','Analisis')}${b('anggaran','Anggaran')}${b('rekening','Rekening')}</div></div><div style="padding:4px 16px">${body}</div>`;
+};
+
+function htmlAnggaran(){
+  const st=budStat(),T=st.total||st.sumB,sp=st.spent;
+  const over=st.rows.filter(r=>r.b>0&&r.s>r.b),unb=st.usesBudget?st.rows.filter(r=>!r.b&&r.s>0&&r.c.id):[];
+  let h=`<div class="mn">${monNav()}</div>`;
+  h+=`<div class="card"><div class="shh"><b>Total anggaran bulanan</b><button class="btn sm" style="margin:0" onclick="openBud1('')">${st.total?'Ubah':'Atur'}</button></div>`;
+  if(T>0){const sisa=T-sp;
+    h+=`<div class="ring">${ring(sp,T)}<div><div class="mut">${sisa<0?'Melebihi anggaran':'Sisa anggaran'}</div><div class="big ${sisa<0?'neg':''}">${rp(Math.abs(sisa))}</div><div class="mut">Terpakai ${rp(sp)} dari ${rp(T)}${st.total?'':' (jumlah anggaran semua pos)'}</div></div></div>`}
+  else h+='<p class="mut">Belum ada anggaran. Ketuk satu pos di bawah untuk mengisi anggarannya.</p>';
+  h+='</div>';
+  if(over.length||unb.length||(st.total>0&&sp>st.total)){
+    h+='<div class="card" style="border-color:var(--red)"><b>Peringatan</b>';
+    if(st.total>0&&sp>st.total)h+=`<div class="kv"><span>🚨 Total anggaran terlampaui</span><b class="neg">+${rp(sp-st.total)}</b></div>`;
+    over.forEach(r=>h+=`<div class="kv"><span>🚨 ${esc(r.c.ikon)} ${esc(r.c.nama)} melebihi anggaran</span><b class="neg">+${rp(r.s-r.b)}</b></div>`);
+    unb.forEach(r=>h+=`<div class="kv"><span>ℹ️ ${esc(r.c.ikon)} ${esc(r.c.nama)} belum dianggarkan</span><b>${rp(r.s)}</b></div>`);
+    h+='</div>';
+  }
+  h+='<div class="day" style="padding-left:0;padding-right:0"><span>Anggaran per pos (ketuk untuk mengisi)</span><span></span></div>';
+  st.rows.forEach(r=>{
+    const p=r.b>0?r.s/r.b:0,col=p>1?'#E5484D':p>=.8?'#F59E0B':'#2BAF7E';
+    const ket=r.b>0?`Anggaran ${rp(r.b)} · ${r.s>r.b?'<span class="neg">Lebih '+rp(r.s-r.b)+'</span>':'Sisa '+rp(r.b-r.s)}`:(r.c.id?'Belum ada anggaran':'Transaksi tanpa kategori');
+    h+=`<div class="row" style="border-radius:10px;margin-bottom:4px;${r.c.id?'':'cursor:default'}" ${r.c.id?`onclick="openBud1('${r.c.id}')"`:''}>
+    <div class="ic" style="background:${esc(r.c.warna)}33">${esc(r.c.ikon)}</div>
+    <div class="mid"><b>${esc(r.c.nama)}</b><span>${ket}</span>${r.b>0?`<div class="bar"><i style="width:${Math.min(p,1)*100}%;background:${col}"></i></div>`:''}</div>
+    <div class="amt" style="text-align:right">${rp(r.s)}${r.b>0?`<span class="${p>1?'neg':'mut'}" style="display:block;font-size:12px;font-weight:400">${Math.round(p*100)}%</span>`:''}</div></div>`;
+  });
+  h+=htmlRz();
+  h+=`<button class="btn out" onclick="openBudget()">Atur semua anggaran sekaligus</button>`;
+  return h;
+}
+
+/* --- isi anggaran satu pos --- */
+function openBud1(id){
+  G.bc=id||null;
+  const c=id?S.cats.find(x=>x.id===id):null,ex=S.budgets.find(x=>(x.category_id||null)===G.bc);
+  $('#sheet').innerHTML=`<div class="ov" onclick="closeForm()"></div><div class="sh">
+  <div class="shh"><b>${c?esc(c.ikon)+' '+esc(c.nama):'Total anggaran bulanan'}</b><button class="x" onclick="closeForm()">✕</button></div>
+  <p class="mut">Berlaku untuk setiap bulan. Hanya untuk memantau: pengeluaran tetap bisa dicatat walau melebihi.</p>
+  <label>Anggaran per bulan</label>
+  <div class="nom"><span>Rp</span><input id="bd_nom" inputmode="numeric" placeholder="0" oninput="fmtNom(this)" value="${ex?fmt(ex.nominal):''}"></div>
+  <button class="btn" onclick="saveBud1()">Simpan</button>${ex?'<button class="btn del" onclick="delBud1()">Hapus anggaran</button>':''}</div>`;
+}
+async function saveBud1(){
+  const n=parseInt(($('#bd_nom').value||'').replace(/\D/g,''),10);
+  if(!(n>0))return toast('Isi nominal anggaran');
+  const ex=S.budgets.find(x=>(x.category_id||null)===G.bc);
+  const r=ex?await sb.from('budgets').update({nominal:n}).eq('id',ex.id)
+            :await sb.from('budgets').insert({book_id:S.bookId,category_id:G.bc,nominal:n});
+  if(r.error)return toast(pesan(r.error));
+  closeForm();toast('Anggaran tersimpan ✓');await loadBase();render();
+}
+async function delBud1(){
+  const ex=S.budgets.find(x=>(x.category_id||null)===G.bc);if(!ex)return closeForm();
+  const {error}=await sb.from('budgets').delete().eq('id',ex.id);
+  if(error)return toast(pesan(error));
+  closeForm();toast('Anggaran dihapus');await loadBase();render();
+}
+
+/* --- kurva realisasi vs anggaran --- */
+const rzKey=()=>[S.bookId,S.rzn,ymd(new Date(S.bulan.getFullYear(),S.bulan.getMonth()-S.rzn+1,1))].join('|');
+async function loadRz(){
+  const key=rzKey(),n=S.rzn,y=S.bulan.getFullYear(),m=S.bulan.getMonth();
+  const s=new Date(y,m-n+1,1),en=new Date(y,m+1,1),out={key,map:{},err:null};
+  try{
+    const {data,error}=await sb.rpc('pengeluaran_kategori_bulanan',{p_book:S.bookId,p_dari:ymd(s),p_sampai:ymd(en)});
+    if(error)throw error;
+    (data||[]).forEach(r=>{const k=String(r.bulan).slice(0,7);(out.map[k]=out.map[k]||{})[r.category_id||'x']=Number(r.total)});
+  }catch(e){out.err=e.message||String(e)}
+  if(key===rzKey())S.rz=out;
+}
+function setRzn(n){S.rzn=n;S.rzsel=null;render()}
+function pilihRz(v){S.rzp=v;S.rzsel=null;render()}
+function pickRz(i){S.rzsel=i;render()}
+function htmlRz(){
+  const cats=S.cats.filter(c=>c.tipe==='pengeluaran'),pid=cats.some(c=>c.id===S.rzp)?S.rzp:'all';
+  const hd=`<div class="shh"><b>Realisasi vs anggaran</b><div class="seg2" style="margin:0;width:140px"><button class="${S.rzn==6?'on':''}" onclick="setRzn(6)">6 bln</button><button class="${S.rzn==12?'on':''}" onclick="setRzn(12)">12 bln</button></div></div>
+  <select onchange="pilihRz(this.value)" style="margin:10px 0 4px"><option value="all">Semua pos</option>${cats.map(c=>`<option value="${c.id}" ${pid===c.id?'selected':''}>${esc(c.ikon)} ${esc(c.nama)}</option>`).join('')}</select>`;
+  const box=x=>`<div class="card">${hd}${x}</div>`;
+  if(!S.rz)return box('<p class="mut">Memuat…</p>');
+  if(S.rz.err)return box(`<p class="mut">Belum bisa dimuat. Pastikan SQL "pengeluaran_kategori_bulanan" sudah dijalankan.<br>${esc(S.rz.err)}</p>`);
+  const st=budStat();
+  const B=pid==='all'?(st.total||st.sumB):(S.budgets.find(x=>x.category_id===pid)?.nominal||0);
+  const y=S.bulan.getFullYear(),m=S.bulan.getMonth(),n=S.rzn,R=[];
+  for(let i=0;i<n;i++){
+    const d=new Date(y,m-n+1+i,1),mp=S.rz.map[d.getFullYear()+'-'+pad(d.getMonth()+1)]||{};
+    R.push({y:d.getFullYear(),m:d.getMonth(),v:pid==='all'?Object.values(mp).reduce((a,b)=>a+b,0):(mp[pid]||0)});
+  }
+  if(!R.some(r=>r.v>0)&&!B)return box('<p class="mut">Belum ada data untuk ditampilkan.</p>');
+  const sel=(S.rzsel!=null&&S.rzsel<n)?S.rzsel:n-1;
+  const W=340,L=40,RR=8,pw=W-L-RR,slot=pw/n,H=190,TP=26,BT=34,ph=H-TP-BT;
+  const mx=nice8(Math.max(1,B,...R.map(r=>r.v))*1.08);
+  const Y=v=>TP+ph-ph*v/mx,X=i=>L+slot*(i+.5);
+  let g='';[0,.5,1].forEach(f=>{const yy=Y(mx*f);
+    g+=`<line x1="${L}" x2="${W-RR}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L-4}" y="${yy+3}" text-anchor="end" font-size="9" fill="var(--mut)">${f?rb8(mx*f):'0'}</text>`});
+  let d=`M${X(0)} ${Y(R[0].v)}`;
+  for(let i=1;i<n;i++){const xm=(X(i-1)+X(i))/2;d+=` C${xm} ${Y(R[i-1].v)} ${xm} ${Y(R[i].v)} ${X(i)} ${Y(R[i].v)}`}
+  const area=d+` L${X(n-1)} ${TP+ph} L${X(0)} ${TP+ph} Z`;
+  const bl=B>0?`<line x1="${L}" x2="${W-RR}" y1="${Y(B)}" y2="${Y(B)}" stroke="#2BAF7E" stroke-width="2" stroke-dasharray="6 4"/><text x="${W-RR}" y="${Y(B)-5}" text-anchor="end" font-size="9" fill="#2BAF7E">Anggaran ${rb8(B)}</text>`:'';
+  let pts='';
+  R.forEach((r,i)=>{
+    const bad=B>0&&r.v>B,col=B>0?(bad?'#E5484D':'#2BAF7E'):'#64748B',on=i===sel;
+    pts+=`<circle cx="${X(i)}" cy="${Y(r.v)}" r="${on?6:4}" fill="${col}" stroke="var(--card)" stroke-width="1.5"/>`;
+    pts+=`<text x="${X(i)}" y="${TP+ph+13}" text-anchor="middle" font-size="${n>6?8:10}" fill="var(--${on?'tx':'mut'})" font-weight="${on?700:400}">${MON[r.m].slice(0,3)}</text>`;
+    if(i===0||r.m===0)pts+=`<text x="${X(i)}" y="${TP+ph+25}" text-anchor="middle" font-size="8" fill="var(--mut)">${r.y}</text>`;
+    pts+=`<rect x="${L+slot*i}" y="${TP-14}" width="${slot}" height="${ph+BT+6}" fill="transparent" onclick="pickRz(${i})" style="cursor:pointer"/>`;
+  });
+  const r=R[sel];
+  let info=`<b>${MON[r.m]} ${r.y}</b> · Realisasi ${rp(r.v)}`;
+  if(B>0){info+=` dari ${rp(B)} (${Math.round(r.v/B*100)}%) · `+(r.v>B?`<b class="neg">Lebih ${rp(r.v-B)}</b>`:`<b class="pos">Sisa ${rp(B-r.v)}</b>`)}
+  else info+=' · <span class="mut">belum ada anggaran</span>';
+  return box(`<div style="font-size:13px;margin:6px 0">${info}</div>
+  <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">${g}<path d="${area}" fill="rgba(59,130,246,.10)"/>${bl}<path d="${d}" fill="none" stroke="#3B82F6" stroke-width="2.5" stroke-linecap="round"/>${pts}</svg>
+  <div class="leg"><span><i style="background:#3B82F6"></i>Realisasi</span><span><i style="background:#2BAF7E"></i>Anggaran</span><span><i style="background:#E5484D"></i>Titik merah = melebihi</span></div>
+  <div class="mut" style="text-align:center;margin-top:6px">Ketuk satu bulan untuk melihat angkanya</div>`);
+}
+
+/* --- spanduk di Riwayat --- */
+const _hr8=htmlRiwayat;
+htmlRiwayat=function(){
+  const h=_hr8(),st=budStat();
+  const o=st.rows.filter(r=>r.b>0&&r.s>r.b).length+(st.total>0&&st.spent>st.total?1:0);
+  const u=st.usesBudget?st.rows.filter(r=>!r.b&&r.s>0&&r.c.id).length:0;
+  if(!o&&!u)return h;
+  const tx=[o?`🚨 ${o} anggaran terlampaui`:'',u?`ℹ️ ${u} pos belum dianggarkan`:''].filter(Boolean).join(' · ');
+  return h.replace('<div class="flt">',`<div onclick="S.tab='laporan';S.lap='anggaran';render()" style="margin:10px 16px 0;padding:10px 12px;border-radius:10px;background:rgba(229,72,77,.12);border:1px solid var(--red);font-size:13px;cursor:pointer">${tx} · <b>Lihat</b></div><div class="flt">`);
+};
+
+/* --- peringatan setelah menyimpan --- */
+function budMsgs(ids){
+  const st=budStat(),out=[];
+  if(!st.usesBudget)return out;
+  ids.forEach(id=>{
+    const r=st.rows.find(x=>x.c.id===id);if(!r)return;
+    const nm=`<b>${esc(r.c.ikon)} ${esc(r.c.nama)}</b>`;
+    if(r.b>0){
+      const p=r.s/r.b;
+      if(p>1)out.push({t:'over',x:`${nm} melebihi anggaran: terpakai ${rp(r.s)} dari ${rp(r.b)} (lebih ${rp(r.s-r.b)}).`});
+      else if(p>=.8)out.push({t:'warn',x:`${nm} sudah ${Math.round(p*100)}% dari anggaran. Sisa ${rp(r.b-r.s)}.`});
+    }else out.push({t:'none',x:`${nm} belum ada anggarannya. Terpakai ${rp(r.s)} bulan ini.`});
+  });
+  if(st.total>0&&st.spent>st.total)out.push({t:'over',x:`<b>Total pengeluaran</b> bulan ini ${rp(st.spent)} melebihi total anggaran ${rp(st.total)} (lebih ${rp(st.spent-st.total)}).`});
+  return out;
+}
+function tampilPeringatan(m){
+  const ic={over:'🚨',warn:'⚠️',none:'ℹ️'};
+  $('#sheet').innerHTML=`<div class="ov" onclick="closeForm()"></div><div class="sh">
+  <div class="shh"><b>Peringatan anggaran</b><button class="x" onclick="closeForm()">✕</button></div>
+  <p class="mut">Transaksimu sudah tersimpan. Ini hanya pemberitahuan untuk memantau.</p>
+  ${m.map(x=>`<div class="card" style="margin:8px 0;border-color:${x.t==='over'?'var(--red)':x.t==='warn'?'#F59E0B':'var(--line)'}">${ic[x.t]} ${x.x}</div>`).join('')}
+  <button class="btn" onclick="closeForm();S.tab='laporan';S.lap='anggaran';render()">Lihat anggaran</button>
+  <button class="btn out" onclick="closeForm()">Oke</button></div>`;
+}
+function peringatanSetelahSimpan(info){
+  if(info.ym!==S.bulan.getFullYear()+'-'+pad(S.bulan.getMonth()+1))return;
+  S.over=overSet();
+  const m=budMsgs(info.cats);
+  if(m.length)tampilPeringatan(m);
+}
+const _sf8=saveForm;
+saveForm=async function(){
+  let info=null;
+  try{
+    const nom=parseInt(($('#f_nom').value||'').replace(/\D/g,''),10),tg=$('#f_tgl').value;
+    if(F.tipe==='pengeluaran'&&F.cat&&nom>0&&tg)info={cats:[F.cat],ym:tg.slice(0,7)};
+  }catch(e){}
+  S.selfUntil=Date.now()+6000;
+  await _sf8.apply(this,arguments);
+  if(info&&!document.querySelector('#sheet .sh'))peringatanSetelahSimpan(info);
+};
+const _sa8=simpanAI;
+simpanAI=async function(){
+  const on=(A.items||[]).filter(it=>it.on),ym=on.length&&on[0].tanggal?on[0].tanggal.slice(0,7):null,cats=new Set();
+  on.forEach(it=>{
+    if(it.tipe!=='pengeluaran'||!it.tanggal||it.tanggal.slice(0,7)!==ym)return;
+    const c=S.cats.find(c=>c.tipe==='pengeluaran'&&c.nama===it.kategori)||S.cats.find(c=>c.tipe==='pengeluaran'&&c.nama==='Lainnya');
+    if(c)cats.add(c.id);
+  });
+  S.selfUntil=Date.now()+6000;
+  await _sa8.apply(this,arguments);
+  if(ym&&cats.size&&!document.querySelector('#sheet .sh'))peringatanSetelahSimpan({cats:[...cats],ym});
+};
+
+/* --- pemberitahuan saat pasangan membuat anggaran terlampaui --- */
+refresh=function(){
+  clearTimeout(refresh.t8);
+  refresh.t8=setTimeout(async()=>{
+    if(!S.bookId)return;
+    const prev=S.over||new Set();
+    await Promise.all([loadBase(),loadTx()]);
+    const baru=[...overSet()].filter(k=>!prev.has(k));
+    if(baru.length&&Date.now()>S.selfUntil){
+      const names=baru.map(k=>{const p=k.split('|')[1];
+        if(p==='total')return 'Total anggaran';
+        const c=S.cats.find(c=>'c:'+c.id===p);return c?c.nama:null}).filter(Boolean);
+      if(names.length)toast('🚨 Anggaran terlampaui: '+names.join(', '));
+    }
+    render();
+  },300);
+};
+
+/* --- sambungan ke render & loadTx --- */
+const _ltx8=loadTx;
+loadTx=async function(){if(S.rz)S.rz.key='';return _ltx8.apply(this,arguments)};
+const _render8=render;
+render=function(){
+  _render8();
+  if(S.bookId)S.over=overSet();
+  if(S.tab==='laporan'&&S.lap==='anggaran'&&S.bookId&&!S.rzl&&(!S.rz||S.rz.key!==rzKey())){
+    S.rzl=true;
+    loadRz().finally(()=>{S.rzl=false;if(S.tab==='laporan'&&S.lap==='anggaran')render()});
+  }
+};</script>
 </body>
 </html>
