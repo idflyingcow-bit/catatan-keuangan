@@ -75,7 +75,7 @@ const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>String(n).replace(/\B(?=(\d{3})+(?!\d))/g,'.');
-const rp=n=>(n<0?'-':'')+'Rp'+fmt(Math.abs(n));
+const rp=n=>window.HIDE?'Rp •••••':(n<0?'-':'')+'Rp'+fmt(Math.abs(n));
 const pad=n=>String(n).padStart(2,'0');
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const pd=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
@@ -1055,6 +1055,43 @@ render=function(){
     S.rzl=true;
     loadRz().finally(()=>{S.rzl=false;if(S.tab==='laporan'&&S.lap==='anggaran')render()});
   }
+};/* ===== TAHAP 9: SEMBUNYIKAN NOMINAL ===== */
+document.head.insertAdjacentHTML('beforeend',`<style>
+#eye{display:none;position:fixed;top:calc(10px + env(safe-area-inset-top));right:max(10px,calc((100vw - 520px)/2 + 10px));z-index:9;width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:18px;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.18);padding:0}
+body:has(#page) #eye{display:flex}
+.hm svg[viewBox^="0 0 340"] text[text-anchor="end"],
+.hm svg[viewBox^="0 0 340"] text[text-anchor="middle"][font-size="9"]{visibility:hidden}
+</style>`);
+document.body.insertAdjacentHTML('beforeend','<button id="eye" onclick="toggleHide()"></button>');
+
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+window.HIDE=lsGet('ckb_hide_start')==='1'?true:lsGet('ckb_hide')==='1';
+
+function sinkronHide(){
+  document.body.classList.toggle('hm',!!window.HIDE);
+  const e=document.getElementById('eye');if(!e)return;
+  e.textContent=window.HIDE?'🙈':'👁️';
+  e.setAttribute('aria-label',window.HIDE?'Tampilkan nominal':'Sembunyikan nominal');
+}
+function toggleHide(){
+  window.HIDE=!window.HIDE;
+  lsSet('ckb_hide',window.HIDE?'1':'0');
+  sinkronHide();render();
+  toast(window.HIDE?'Nominal disembunyikan':'Nominal ditampilkan');
+}
+function setHideStart(v){
+  lsSet('ckb_hide_start',v?'1':'0');
+  toast(v?'Aplikasi akan mulai dalam keadaan tersembunyi':'Aplikasi mulai sesuai keadaan terakhir');
+}
+sinkronHide();
+
+/* pilihan di halaman Saya */
+const _hs9=htmlSaya;
+htmlSaya=function(){
+  const h=_hs9(),on=lsGet('ckb_hide_start')==='1';
+  const card=`<div class="card"><label style="display:flex;align-items:center;gap:10px;margin:0;font-size:14px;color:var(--tx)"><input type="checkbox" style="width:20px;height:20px;margin:0;flex:none" ${on?'checked':''} onchange="setHideStart(this.checked)"> 🔒 Mulai dengan nominal tersembunyi setiap kali aplikasi dibuka</label><div class="mut" style="margin-top:6px">Ketuk ikon mata di pojok kanan atas untuk menampilkan atau menyembunyikan nominal kapan saja.</div></div>`;
+  return h.replace('<button class="btn out" onclick="openCats()">',card+'<button class="btn out" onclick="openCats()">');
 };</script>
 </body>
 </html>
