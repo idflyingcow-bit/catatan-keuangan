@@ -1346,6 +1346,93 @@ document.head.insertAdjacentHTML('beforeend',`<style>
   const ov=MU_OV.replace('aria-hidden="true">','aria-hidden="true">'+EX);
   const im=(c,f)=>`<img class="ly ${c}" src="${f}" alt="" draggable="false">`;
   sp.innerHTML=im('lf','maskot-jubah.png')+im('lt','maskot-ekor.png')+im('lb','maskot-badan.png')+im('le','maskot-mataL.png')+im('re','maskot-mataR.png')+ov;
-})();document.head.insertAdjacentHTML('beforeend','<style>#mumu .ov,.mu-mini .ov{background:none!important;z-index:2}</style>');</script>
+})();document.head.insertAdjacentHTML('beforeend','<style>#mumu .ov,.mu-mini .ov{background:none!important;z-index:2}</style>');/* ===== MUMU: BISA DIGESER (DRAG) ===== */
+document.head.insertAdjacentHTML('beforeend',`<style>
+#mumu{touch-action:none;cursor:grab}
+#mumu.drag{cursor:grabbing}
+#mumu.drag .sp{animation:none;transform:scale(1.1) rotate(-3deg)}
+#mbub.bt{bottom:auto;top:98px}
+#mbub.bt:after{bottom:auto;top:-7px;border-width:1px 0 0 1px}
+#mbub.br{left:auto;right:0}
+#mbub.br:after{left:auto;right:34px}
+</style>`);
+const MUP={sx:0,sy:0,ox:0,oy:0,on:false,moved:false,id:null,suppress:false};
+function mumuSetPos(fx,fy){
+  const el=document.getElementById('mumu');if(!el)return;
+  const w=el.offsetWidth||92,h=el.offsetHeight||92;
+  const mx=Math.max(0,innerWidth-w),my=Math.max(0,innerHeight-h);
+  el.style.left=Math.round(Math.min(1,Math.max(0,fx))*mx)+'px';
+  el.style.top=Math.round(Math.min(1,Math.max(0,fy))*my)+'px';
+  el.style.bottom='auto';
+}
+function mumuLoadPos(){
+  try{const p=JSON.parse(muGet('ckb_mumu_pos')||'null');if(p&&isFinite(p.fx)&&isFinite(p.fy))mumuSetPos(p.fx,p.fy)}catch(e){}
+}
+function mumuReset(){
+  const el=document.getElementById('mumu');
+  if(el){el.style.left='';el.style.top='';el.style.bottom=''}
+  try{localStorage.removeItem('ckb_mumu_pos')}catch(e){}
+  toast('Mumu kembali ke posisi awal');
+}
+(function(){
+  const el=document.getElementById('mumu');if(!el)return;
+  el.addEventListener('pointerdown',e=>{
+    if(e.button!==undefined&&e.button!==0)return;
+    const r=el.getBoundingClientRect();
+    MUP.on=true;MUP.moved=false;MUP.sx=e.clientX;MUP.sy=e.clientY;MUP.ox=r.left;MUP.oy=r.top;MUP.id=e.pointerId;
+    try{el.setPointerCapture(e.pointerId)}catch(_){}
+  });
+  el.addEventListener('pointermove',e=>{
+    if(!MUP.on||e.pointerId!==MUP.id)return;
+    const dx=e.clientX-MUP.sx,dy=e.clientY-MUP.sy;
+    if(!MUP.moved){
+      if(Math.hypot(dx,dy)<8)return;
+      MUP.moved=true;el.classList.add('drag');
+      const b=document.getElementById('mbub');if(b)b.classList.remove('show');
+    }
+    const w=el.offsetWidth,h=el.offsetHeight;
+    const x=Math.min(Math.max(0,MUP.ox+dx),innerWidth-w),y=Math.min(Math.max(0,MUP.oy+dy),innerHeight-h);
+    el.style.left=x+'px';el.style.top=y+'px';el.style.bottom='auto';
+    e.preventDefault();
+  });
+  const end=e=>{
+    if(!MUP.on||(e&&e.pointerId!==MUP.id))return;
+    MUP.on=false;el.classList.remove('drag');
+    if(MUP.moved){
+      const r=el.getBoundingClientRect(),mx=Math.max(1,innerWidth-r.width),my=Math.max(1,innerHeight-r.height);
+      muSet('ckb_mumu_pos',JSON.stringify({fx:r.left/mx,fy:r.top/my}));
+      MUP.suppress=true;setTimeout(()=>{MUP.suppress=false},350);
+    }
+  };
+  el.addEventListener('pointerup',end);
+  el.addEventListener('pointercancel',end);
+  el.addEventListener('click',e=>{if(MUP.suppress){e.stopImmediatePropagation();e.preventDefault()}},true);
+  addEventListener('resize',mumuLoadPos);
+  mumuLoadPos();
+})();
+
+/* gelembung ucapan menyesuaikan posisi Mumu */
+function mumuPlaceBub(){
+  const el=document.getElementById('mumu'),b=document.getElementById('mbub');if(!el||!b)return;
+  const r=el.getBoundingClientRect(),kanan=r.left+r.width/2>innerWidth/2;
+  b.classList.toggle('bt',r.top<150);
+  b.classList.toggle('br',kanan);
+  b.style.maxWidth=Math.max(120,Math.min(240,(kanan?r.right:innerWidth-r.left)-8))+'px';
+}
+const _msD=mumuSay;
+mumuSay=function(t,o){mumuPlaceBub();return _msD(t,o)};
+
+/* tombol kembali ke posisi awal */
+const _mhD=mumuHelp;
+mumuHelp=function(){
+  _mhD();
+  const sh=document.querySelector('#sheet .sh');
+  if(sh)sh.insertAdjacentHTML('beforeend','<button class="btn out" onclick="mumuReset()">↩ Kembalikan Mumu ke posisi awal</button>');
+};
+const _hsD=htmlSaya;
+htmlSaya=function(){
+  return _hsD().replace('Tanya Mumu / Bantuan</button>','Tanya Mumu / Bantuan</button><button class="btn out" onclick="mumuReset()">↩ Posisi awal Mumu</button>');
+};
+MU_TIPS.push('Mumu menutupi sesuatu? Seret aku ke mana saja kamu mau 👆');</script>
 </body>
 </html>
