@@ -684,6 +684,123 @@ async function simpanAI(){
   const d=pd(rows[0].tanggal);S.bulan=new Date(d.getFullYear(),d.getMonth(),1);
   A.items=[];S.tab='riwayat';S.filter='semua';closeForm();
   await loadTx();render();
-}if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
+}if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));/* ===== TAHAP 7: TREN BULANAN ===== */
+S.tn=6;S.trend=null;S.tsel=null;S.tl=false;
+
+const rs=n=>{n=Math.abs(n);
+  if(n>=1e9)return (n/1e9).toFixed(1).replace('.0','').replace('.',',')+' M';
+  if(n>=1e6)return (n/1e6).toFixed(1).replace('.0','').replace('.',',')+' jt';
+  if(n>=1e3)return Math.round(n/1e3)+' rb';
+  return String(Math.round(n))};
+function nice(m){
+  if(!(m>0))return 1;
+  const p=Math.pow(10,Math.floor(Math.log10(m))),f=m/p;
+  return [1,1.2,1.5,2,2.5,3,4,5,6,8,10].find(x=>f<=x+1e-9)*p;
+}
+const trendKey=()=>{
+  const y=S.bulan.getFullYear(),m=S.bulan.getMonth();
+  return [S.bookId,S.tn,ymd(new Date(y,m-S.tn+1,1)),ymd(new Date(y,m+1,1))].join('|');
+};
+async function loadTrend(){
+  const key=trendKey(),n=S.tn,y=S.bulan.getFullYear(),m=S.bulan.getMonth();
+  const s=new Date(y,m-n+1,1),en=new Date(y,m+1,1);
+  const out={key,rows:[],err:null};
+  try{
+    const {data,error}=await sb.rpc('ringkasan_bulanan',{p_book:S.bookId,p_dari:ymd(s),p_sampai:ymd(en)});
+    if(error)throw error;
+    const mp={};(data||[]).forEach(r=>mp[String(r.bulan).slice(0,7)]=r);
+    for(let i=0;i<n;i++){
+      const d=new Date(s.getFullYear(),s.getMonth()+i,1),r=mp[d.getFullYear()+'-'+pad(d.getMonth()+1)];
+      out.rows.push({y:d.getFullYear(),m:d.getMonth(),inc:r?Number(r.pemasukan):0,out:r?Number(r.pengeluaran):0});
+    }
+  }catch(err){out.err=err.message||String(err)}
+  if(key===trendKey())S.trend=out;
+}
+function setTn(n){S.tn=n;S.tsel=null;render()}
+function pilihBln(i){S.tsel=i;render()}
+
+/* tandai data lama setiap transaksi dimuat ulang (termasuk dari realtime) */
+const _loadTx=loadTx;
+loadTx=async function(){if(S.trend)S.trend.key='';return _loadTx.apply(this,arguments)};
+
+/* ambil data tren saat tab Grafik dibuka */
+const _render=render;
+render=function(){
+  _render();
+  if(S.tab==='grafik'&&S.bookId&&!S.tl&&(!S.trend||S.trend.key!==trendKey())){
+    S.tl=true;
+    loadTrend().finally(()=>{S.tl=false;if(S.tab==='grafik')render()});
+  }
+};
+const _hg=htmlGrafik;
+htmlGrafik=function(){return _hg()+htmlTren()};
+
+function htmlTren(){
+  const T=S.trend,wrap=x=>`<div style="padding:4px 16px 16px">${x}</div>`;
+  if(!T)return wrap('<div class="card"><div class="mut">Memuat tren bulanan…</div></div>');
+  if(T.err)return wrap(`<div class="card"><b>Tren bulanan</b><p class="mut">Belum bisa dimuat. Pastikan SQL "ringkasan_bulanan" sudah dijalankan.<br>${esc(T.err)}</p></div>`);
+  const R=T.rows,n=R.length;
+  const tog=`<div class="seg2" style="margin:0;width:140px"><button class="${S.tn==6?'on':''}" onclick="setTn(6)">6 bln</button><button class="${S.tn==12?'on':''}" onclick="setTn(12)">12 bln</button></div>`;
+  if(!R.some(r=>r.inc>0||r.out>0))
+    return wrap(`<div class="card"><div class="shh"><b>Tren bulanan</b>${tog}</div><p class="mut">Belum ada transaksi pada ${n} bulan ini.</p></div>`);
+  const sel=(S.tsel!=null&&S.tsel<n)?S.tsel:n-1;
+  const W=340,L=40,RR=8,pw=W-L-RR,slot=pw/n,fs=n>6?8:10;
+  const xl=(i,yb)=>{const r=R[i],cx=L+slot*(i+.5),on=i===sel;
+    return `<text x="${cx}" y="${yb+13}" text-anchor="middle" font-size="${fs}" fill="var(--${on?'tx':'mut'})" font-weight="${on?700:400}">${MON[r.m].slice(0,3)}</text>`
+      +((i===0||r.m===0)?`<text x="${cx}" y="${yb+25}" text-anchor="middle" font-size="8" fill="var(--mut)">${r.y}</text>`:'')};
+
+  /* --- batang --- */
+  const H1=200,T1=10,B1=34,ph1=H1-T1-B1;
+  const mx1=nice(Math.max(1,...R.map(r=>Math.max(r.inc,r.out))));
+  const y1=v=>T1+ph1-ph1*v/mx1;
+  let g1='';[0,.5,1].forEach(f=>{const y=y1(mx1*f);
+    g1+=`<line x1="${L}" x2="${W-RR}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-4}" y="${y+3}" text-anchor="end" font-size="9" fill="var(--mut)">${f?rs(mx1*f):'0'}</text>`});
+  const bw=Math.min(slot*0.36,16);let b1='';
+  R.forEach((r,i)=>{
+    const cx=L+slot*(i+.5);
+    if(i===sel)b1+=`<rect x="${L+slot*i}" y="${T1}" width="${slot}" height="${ph1}" fill="rgba(43,175,126,.14)" rx="4"/>`;
+    [[r.inc,'#2BAF7E',-bw],[r.out,'#E5484D',0]].forEach(([v,c,dx])=>{
+      if(v>0){const h=Math.max(1,ph1*v/mx1);b1+=`<rect x="${cx+dx}" y="${T1+ph1-h}" width="${bw}" height="${h}" fill="${c}" rx="2"/>`}});
+    b1+=xl(i,T1+ph1);
+    b1+=`<rect x="${L+slot*i}" y="${T1}" width="${slot}" height="${ph1+B1-8}" fill="transparent" onclick="pilihBln(${i})" style="cursor:pointer"/>`;
+  });
+  const s=R[sel];
+
+  /* --- kurva --- */
+  const H2=175,T2=24,B2=34,ph2=H2-T2-B2;
+  const mx2=nice(Math.max(1,...R.map(r=>r.out)));
+  const y2=v=>T2+ph2-ph2*v/mx2,px=i=>L+slot*(i+.5);
+  let g2='';[0,.5,1].forEach(f=>{const y=y2(mx2*f);
+    g2+=`<line x1="${L}" x2="${W-RR}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L-4}" y="${y+3}" text-anchor="end" font-size="9" fill="var(--mut)">${f?rs(mx2*f):'0'}</text>`});
+  let d=`M${px(0)} ${y2(R[0].out)}`;
+  for(let i=1;i<n;i++){const xm=(px(i-1)+px(i))/2;d+=` C${xm} ${y2(R[i-1].out)} ${xm} ${y2(R[i].out)} ${px(i)} ${y2(R[i].out)}`}
+  const area=d+` L${px(n-1)} ${T2+ph2} L${px(0)} ${T2+ph2} Z`;
+  const act=R.filter(r=>r.out>0),avg=act.length?act.reduce((a,r)=>a+r.out,0)/act.length:0;
+  let pts='';
+  R.forEach((r,i)=>{
+    pts+=`<circle cx="${px(i)}" cy="${y2(r.out)}" r="${i===sel?5:3}" fill="#E5484D" stroke="var(--card)" stroke-width="1.5"/>`;
+    if(n<=6&&r.out>0)pts+=`<text x="${px(i)}" y="${y2(r.out)-9}" text-anchor="middle" font-size="9" fill="var(--tx)">${rs(r.out)}</text>`;
+    pts+=xl(i,T2+ph2);
+    pts+=`<rect x="${L+slot*i}" y="${T2-12}" width="${slot}" height="${ph2+B2+4}" fill="transparent" onclick="pilihBln(${i})" style="cursor:pointer"/>`;
+  });
+  const avgLine=avg>0?`<line x1="${L}" x2="${W-RR}" y1="${y2(avg)}" y2="${y2(avg)}" stroke="var(--mut)" stroke-dasharray="4 3"/>`:'';
+  let info='';
+  if(sel>0&&R[sel-1].out>0){
+    const p=(R[sel].out-R[sel-1].out)/R[sel-1].out*100,a=Math.abs(Math.round(p));
+    info=a===0?`Hampir sama dengan ${MON[R[sel-1].m]}`
+      :`<b class="${p>0?'neg':'pos'}">${p>0?'▲ Naik':'▼ Turun'} ${a}%</b> dibanding ${MON[R[sel-1].m]}`;
+  }
+  const svg=(h,body)=>`<svg viewBox="0 0 ${W} ${h}" style="width:100%;height:auto;display:block">${body}</svg>`;
+  return wrap(`
+  <div class="card"><div class="shh"><b>Pemasukan vs Pengeluaran</b>${tog}</div>
+    <div style="font-size:13px;margin:10px 0 2px"><b>${MON[s.m]} ${s.y}</b> · <span class="pos">Masuk ${rp(s.inc)}</span> · <span class="neg">Keluar ${rp(s.out)}</span></div>
+    ${svg(H1,g1+b1)}
+    <div class="leg"><span><i style="background:#2BAF7E"></i>Pemasukan</span><span><i style="background:#E5484D"></i>Pengeluaran</span></div>
+    <div class="mut" style="text-align:center;margin-top:6px">Ketuk satu bulan untuk melihat angkanya</div></div>
+  <div class="card"><b>Tren pengeluaran</b>
+    <div style="font-size:13px;margin:6px 0 2px">${info||'&nbsp;'}</div>
+    ${svg(H2,g2+`<path d="${area}" fill="rgba(229,72,77,.12)"/>`+avgLine+`<path d="${d}" fill="none" stroke="#E5484D" stroke-width="2.5" stroke-linecap="round"/>`+pts)}
+    <div class="mut" style="text-align:center">${avg>0?'Garis putus-putus: rata-rata '+rp(Math.round(avg))+' per bulan':'&nbsp;'}</div></div>`);
+}</script>
 </body>
 </html>
