@@ -1594,6 +1594,43 @@ ekspor=async function(){
 /* --- bantuan Mumu --- */
 try{
   MU_HELP.push(['Cara transfer antar rekening','<ol><li>Ketuk <b>+</b> lalu <b>🔄 Transfer antar rekening</b>.</li><li>Pilih rekening asal dan tujuan, isi nominal, lalu <b>Simpan</b>.</li></ol><p>Transfer hanya memindahkan saldo. Tidak dihitung sebagai pemasukan atau pengeluaran, jadi grafik dan anggaran tetap benar.</p>']);
-}catch(e){}</script>
+}catch(e){}/* ===== TAHAP 12: TEMA MUMU (navy, merah jubah) + LOGO ===== */
+document.head.insertAdjacentHTML('beforeend',`<style>
+:root{--g:#2E4155;--g2:#1E2C40;--gt:#2E4155;--bg:#F5F6FA;--card:#fff;--tx:#1F2733;--mut:#667085;--line:#E3E7EE;--red:#E5484D;--inp:#fff;--pos:#1F9D6B}
+@media(prefers-color-scheme:dark){:root{--g:#4F709A;--g2:#2A3B52;--gt:#8FB0DB;--bg:#0E141B;--card:#17202B;--tx:#E8EDF3;--mut:#93A0B1;--line:#26313F;--red:#FF6B70;--inp:#1D2733;--pos:#3DD598}}
+.hdr{background:linear-gradient(160deg,#3F576F,#1E2C40)}
+@media(prefers-color-scheme:dark){.hdr{background:linear-gradient(160deg,#2F4258,#141D2A)}}
+.pos{color:var(--pos)}
+.htog button.on{color:#27394F}
+nav button.on,.kode,.aibtn{color:var(--gt)}
+nav .plus{background:linear-gradient(145deg,#E43434,#B00C0C);color:#fff;box-shadow:0 4px 12px rgba(196,20,20,.5)}
+#catgrid button.on{background:rgba(79,112,154,.18)}
+.aibtn{background:rgba(79,112,154,.12)}
+.ic[style*="43,175,126"]{background:rgba(79,112,154,.18)!important}
+rect[fill="rgba(43,175,126,.14)"]{fill:rgba(79,112,154,.16)}
+</style>`);
+
+/* warna bilah status browser */
+(function(){
+  const dark=window.matchMedia('(prefers-color-scheme: dark)');
+  const set=()=>{
+    let m=document.querySelector('meta[name="theme-color"]');
+    if(!m){m=document.createElement('meta');m.name='theme-color';document.head.appendChild(m)}
+    m.content=dark.matches?'#141D2A':'#2E4155';
+  };
+  set();
+  if(dark.addEventListener)dark.addEventListener('change',set);
+  document.head.insertAdjacentHTML('beforeend','<link rel="icon" type="image/png" href="icon-192.png">');
+})();
+
+/* logo Mumu menggantikan hati hijau di layar login dan layar awal */
+const logoMumu=()=>{
+  const l=document.querySelector('.auth .logo');
+  if(l)l.innerHTML='<img src="maskot.png" alt="Mumu" style="height:112px;width:auto;display:block;filter:drop-shadow(0 4px 8px rgba(0,0,0,.25))">';
+};
+const _va12=viewAuth;
+viewAuth=function(){_va12.apply(this,arguments);logoMumu()};
+const _vo12=viewOnboard;
+viewOnboard=function(){_vo12.apply(this,arguments);logoMumu()};</script>
 </body>
 </html>
