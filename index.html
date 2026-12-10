@@ -1346,6 +1346,6 @@ document.head.insertAdjacentHTML('beforeend',`<style>
   const ov=MU_OV.replace('aria-hidden="true">','aria-hidden="true">'+EX);
   const im=(c,f)=>`<img class="ly ${c}" src="${f}" alt="" draggable="false">`;
   sp.innerHTML=im('lf','maskot-jubah.png')+im('lt','maskot-ekor.png')+im('lb','maskot-badan.png')+im('le','maskot-mataL.png')+im('re','maskot-mataR.png')+ov;
-})();</script>
+})();document.head.insertAdjacentHTML('beforeend','<style>#mumu .ov,.mu-mini .ov{background:none!important;z-index:2}</style>');</script>
 </body>
 </html>
