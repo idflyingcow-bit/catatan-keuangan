@@ -1092,6 +1092,243 @@ htmlSaya=function(){
   const h=_hs9(),on=lsGet('ckb_hide_start')==='1';
   const card=`<div class="card"><label style="display:flex;align-items:center;gap:10px;margin:0;font-size:14px;color:var(--tx)"><input type="checkbox" style="width:20px;height:20px;margin:0;flex:none" ${on?'checked':''} onchange="setHideStart(this.checked)"> 🔒 Mulai dengan nominal tersembunyi setiap kali aplikasi dibuka</label><div class="mut" style="margin-top:6px">Ketuk ikon mata di pojok kanan atas untuk menampilkan atau menyembunyikan nominal kapan saja.</div></div>`;
   return h.replace('<button class="btn out" onclick="openCats()">',card+'<button class="btn out" onclick="openCats()">');
-};</script>
+};/* ===== TAHAP 10: CELI, ASISTEN CELENGAN ===== */
+document.head.insertAdjacentHTML('beforeend',`<style>
+#celi{display:none;position:fixed;left:max(8px,calc((100vw - 520px)/2 + 8px));bottom:calc(76px + env(safe-area-inset-bottom));z-index:8;width:62px;height:62px;cursor:pointer;-webkit-user-select:none;user-select:none}
+body:has(#page) #celi{display:block}
+#celi.off{display:none!important}
+#celi svg,.celi-mini svg{width:100%;height:100%;overflow:visible;display:block}
+.cb{animation:cbob 2.6s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
+.ct{animation:ctail 1.4s ease-in-out infinite;transform-box:fill-box;transform-origin:100% 100%}
+.blink{animation:cblink 4.2s infinite;transform-box:fill-box;transform-origin:50% 50%}
+.coin{opacity:0;transform-box:fill-box}
+.eh,.ew,.gl,.sweat{display:none}
+.m-happy .eo{display:none}.m-happy .eh{display:inline}
+.m-worry .ew,.m-worry .sweat{display:inline}
+.m-worry .sweat{animation:cdrop 1.1s ease-in infinite}
+.m-secret .eo{display:none}.m-secret .gl{display:inline}
+#celi.hop .cb{animation:chop .6s ease-out 2}
+#celi.hop .coin{animation:ccoin 1.1s ease-in 1}
+#celi.shake .cb{animation:cshake .45s ease-in-out 4}
+@keyframes cbob{0%,100%{transform:translateY(0) scale(1,1)}50%{transform:translateY(-3px) scale(1.02,.98)}}
+@keyframes ctail{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(12deg)}}
+@keyframes cblink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes chop{0%{transform:translateY(0) scale(1,1)}20%{transform:translateY(0) scale(1.08,.9)}50%{transform:translateY(-14px) rotate(-6deg) scale(.96,1.05)}80%{transform:translateY(0) scale(1.05,.94)}100%{transform:translateY(0) scale(1,1)}}
+@keyframes ccoin{0%{opacity:0;transform:translateY(-26px)}15%{opacity:1}80%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(2px)}}
+@keyframes cshake{0%,100%{transform:translateX(0) rotate(0)}20%{transform:translateX(-3px) rotate(-5deg)}40%{transform:translateX(3px) rotate(5deg)}60%{transform:translateX(-3px) rotate(-4deg)}80%{transform:translateX(3px) rotate(4deg)}}
+@keyframes cdrop{0%{opacity:0;transform:translateY(-3px)}30%{opacity:1}100%{opacity:0;transform:translateY(9px)}}
+@keyframes cpop{from{opacity:0;transform:translateY(6px) scale(.9)}to{opacity:1;transform:none}}
+#cbub{display:none;position:absolute;left:0;bottom:70px;width:max-content;max-width:min(240px,calc(100vw - 24px));background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:14px;padding:9px 11px;font-size:13px;line-height:1.4;box-shadow:0 4px 14px rgba(0,0,0,.2);cursor:default}
+#cbub.show{display:block;animation:cpop .25s ease-out}
+#cbub.w{border-color:var(--red)}
+#cbub:after{content:"";position:absolute;bottom:-7px;left:22px;width:12px;height:12px;background:var(--card);border-style:solid;border-width:0 1px 1px 0;border-color:inherit;transform:rotate(45deg)}
+.cbtn{display:block;margin-top:8px;padding:6px 12px;border:0;border-radius:10px;background:var(--g);color:#fff;font-weight:600;font-size:12px;cursor:pointer}
+.celi-mini{width:64px;height:64px;flex:none}
+.hlp{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;background:var(--inp)}
+.hlp summary{cursor:pointer;font-weight:600}
+.hlp ol,.hlp p{margin:8px 0 0;font-size:14px;line-height:1.5}.hlp ol{padding-left:20px}
+@media(prefers-reduced-motion:reduce){#celi *,.celi-mini *{animation:none!important}}
+</style>`);
+
+const CELI_SVG=`<svg viewBox="0 0 100 100" aria-hidden="true">
+<ellipse cx="50" cy="92" rx="26" ry="4" fill="rgba(0,0,0,.15)"/>
+<g class="cb">
+<path class="ct" d="M18 56 C6 50 8 38 18 42" fill="none" stroke="#E58CA5" stroke-width="4" stroke-linecap="round"/>
+<rect x="30" y="76" width="11" height="14" rx="5" fill="#F29BB2"/>
+<rect x="58" y="76" width="11" height="14" rx="5" fill="#F29BB2"/>
+<ellipse cx="50" cy="58" rx="34" ry="28" fill="#FFB7C9" stroke="#E58CA5" stroke-width="2"/>
+<path d="M30 36 L33 20 L47 31 Z" fill="#F59CB3" stroke="#E58CA5" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="40" y="31" width="20" height="4.5" rx="2.2" fill="#B8456B"/>
+<circle class="coin" cx="50" cy="31" r="6" fill="#FFC83D" stroke="#E0A100" stroke-width="1.5"/>
+<ellipse cx="62" cy="64" rx="5.5" ry="4" fill="#FF8FAB" opacity=".55"/>
+<ellipse cx="80" cy="60" rx="11" ry="9" fill="#F59CB3" stroke="#E58CA5" stroke-width="1.5"/>
+<ellipse cx="77" cy="60" rx="1.8" ry="2.6" fill="#B8456B"/>
+<ellipse cx="84" cy="60" rx="1.8" ry="2.6" fill="#B8456B"/>
+<g class="eo"><g class="blink"><circle cx="66" cy="49" r="3.6" fill="#3B2A33"/><circle cx="67.2" cy="47.8" r="1.2" fill="#fff"/></g></g>
+<path class="eh" d="M62 51 Q66 45 70 51" fill="none" stroke="#3B2A33" stroke-width="2.6" stroke-linecap="round"/>
+<path class="ew" d="M61 42 L71 45" stroke="#3B2A33" stroke-width="2.2" stroke-linecap="round"/>
+<g class="gl"><rect x="59" y="44" width="16" height="9" rx="4" fill="#1F2937"/><path d="M62 47 L66 47" stroke="#9CA3AF" stroke-width="1.6" stroke-linecap="round"/></g>
+<path class="sweat" d="M73 35 Q76 40 73 43 Q70 40 73 35Z" fill="#60A5FA"/>
+</g></svg>`;
+
+const CELI={mode:'penuh',act:null,t:null,tips:0,last:Date.now(),greeted:false};
+const celiGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const celiSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+CELI.mode=['penuh','diam','off'].includes(celiGet('ckb_celi'))?celiGet('ckb_celi'):'penuh';
+const celiPick=a=>a[Math.floor(Math.random()*a.length)];
+
+document.body.insertAdjacentHTML('beforeend',`<div id="celi" class="m-normal${CELI.mode==='off'?' off':''}" role="button" tabindex="0" aria-label="Celi, asisten keuangan. Ketuk untuk bantuan" onclick="celiTap()"><div id="cbub" onclick="event.stopPropagation();celiHush()"></div>${CELI_SVG}</div>`);
+
+function celiMood(m){
+  const c=document.getElementById('celi');if(!c)return;
+  ['normal','happy','worry','secret'].forEach(x=>c.classList.remove('m-'+x));
+  c.classList.add('m-'+m);
+}
+function celiBase(){celiMood(window.HIDE?'secret':'normal')}
+function celiAnim(cls){
+  const c=document.getElementById('celi');if(!c)return;
+  c.classList.remove('hop','shake');void c.offsetWidth;c.classList.add(cls);
+  setTimeout(()=>c.classList.remove(cls),2400);
+}
+function celiSay(txt,o){
+  o=o||{};
+  if(CELI.mode==='off')return;
+  if(CELI.mode==='diam'&&!o.force)return;
+  const b=document.getElementById('cbub');if(!b)return;
+  CELI.act=o.act||null;CELI.last=Date.now();
+  b.classList.toggle('w',o.mood==='worry');
+  b.innerHTML=txt+(o.act?`<button class="cbtn" onclick="event.stopPropagation();celiAct()">${o.act.label}</button>`:'');
+  b.classList.remove('show');void b.offsetWidth;b.classList.add('show');
+  celiMood(o.mood||'normal');
+  if(o.mood==='worry')celiAnim('shake');else if(o.mood==='happy')celiAnim('hop');
+  clearTimeout(CELI.t);CELI.t=setTimeout(celiHush,o.ms||7000);
+}
+function celiHush(){
+  clearTimeout(CELI.t);
+  const b=document.getElementById('cbub');if(b)b.classList.remove('show');
+  celiBase();
+}
+function celiAct(){const a=CELI.act;celiHush();if(a&&typeof a.fn==='function')a.fn()}
+function celiTap(){celiHelp()}
+
+/* --- bantuan --- */
+const CELI_HELP=[
+['Cara mencatat pengeluaran atau pemasukan','<ol><li>Ketuk tombol hijau <b>+</b> di tengah bawah.</li><li>Pilih Pengeluaran atau Pemasukan, isi nominal, lalu pilih kategori dan rekening.</li><li>Ubah tanggal bila perlu, lalu ketuk <b>Simpan</b>.</li></ol>'],
+['Cara catat otomatis dengan AI','<ol><li>Ketuk <b>+</b> lalu <b>✨ Catat dengan AI</b>.</li><li>Pilih 📸 Foto sekarang atau 🖼️ Dari galeri. Bisa juga ketik bebas, misalnya "kemarin makan siang 35rb".</li><li>Ketuk <b>Proses dengan AI</b> dan periksa hasilnya (kuning = kurang yakin).</li><li>Ketuk <b>Simpan semua</b>. Belum tersimpan sebelum tombol ini ditekan.</li></ol>'],
+['Cara mengundang pasangan','<ol><li>Buka tab <b>Saya</b>, ketuk <b>Salin kode</b>.</li><li>Kirim kode 6 karakter itu bersama alamat aplikasi ke pasangan.</li><li>Pasangan memilih <b>Daftar</b>, lalu <b>Gabung dengan kode</b>.</li></ol><p>Satu buku maksimal 2 orang.</p>'],
+['Cara mengatur anggaran','<ol><li>Buka <b>Laporan → Anggaran</b>.</li><li>Ketuk satu pos, isi jatah bulanannya, lalu <b>Simpan</b>.</li></ol><p>Celi memberi peringatan kalau melebihi anggaran, sudah 80% lebih, atau pos belum punya anggaran. Transaksi tidak pernah diblokir.</p>'],
+['Cara menyembunyikan nominal','<p>Ketuk ikon mata 👁️ di pojok kanan atas untuk menyembunyikan atau menampilkan semua nominal. Di tab <b>Saya</b> kamu bisa memilih agar aplikasi selalu mulai dalam keadaan tersembunyi.</p>'],
+['Cara memasang di layar utama','<ol><li><b>Android (Chrome):</b> ketuk ⋮ lalu <b>Install app</b>.</li><li><b>iPhone (Safari):</b> ketuk tombol Bagikan lalu <b>Tambah ke Layar Utama</b>.</li></ol>'],
+['Cara mengekspor data (CSV)','<p>Buka tab <b>Saya</b>, lalu ketuk <b>⬇️ Ekspor CSV</b>. File bisa dibuka di Excel atau Google Sheets.</p>'],
+['Datanya tidak muncul atau terasa lambat?','<ol><li>Periksa sinyal internet.</li><li>Setelah ada pembaruan, tutup aplikasi sepenuhnya lalu buka lagi dua kali.</li><li>Server gratis bisa "bangun" dulu kalau lama tidak dipakai, jadi pembukaan pertama kadang lebih lambat.</li></ol>']
+];
+function celiTip(){
+  const t=S.tab;
+  if(t==='riwayat')return 'Ketuk satu transaksi untuk mengubah atau menghapusnya. Filter Saya/Pasangan menunjukkan siapa yang jajan 😄';
+  if(t==='grafik')return 'Ketuk satu bulan di diagram batang atau kurva untuk melihat angka pastinya.';
+  if(t==='laporan')return S.lap==='anggaran'?'Ketuk satu pos untuk mengisi jatah bulanannya. Bar kuning berarti 80%+, merah berarti jebol.':S.lap==='rekening'?'Tambah rekening dengan tombol hijau. Kartu kredit dan utang diisi sebagai jumlah yang masih terutang.':'Ini ringkasan bulananmu. Anggaran ada di tab sebelah.';
+  return 'Kode undangan pasanganmu ada di sini. Kamu juga bisa mengatur sifat Celi dan mengekspor CSV.';
+}
+function celiStatus(){
+  try{
+    if(typeof budStat!=='function'||!S.budgets||!S.budgets.length)return '<p class="mut">Belum ada anggaran. Atur di Laporan → Anggaran supaya Celi ikut menjaga dompet 🐷</p>';
+    const st=budStat(),ov=st.rows.filter(r=>r.b>0&&r.s>r.b),nr=st.rows.filter(r=>r.b>0&&r.s<=r.b&&r.s/r.b>=.8),nb=st.rows.filter(r=>!r.b&&r.s>0&&r.c.id);
+    const nm=a=>a.map(r=>esc(r.c.ikon)+' '+esc(r.c.nama)).join(', ');
+    let h='';
+    if(st.total>0&&st.spent>st.total)h+='<p>🚨 <b>Total anggaran bulan ini terlampaui.</b></p>';
+    if(ov.length)h+=`<p>🚨 Terlampaui: ${nm(ov)}</p>`;
+    if(nr.length)h+=`<p>⚠️ Hampir habis (80%+): ${nm(nr)}</p>`;
+    if(nb.length)h+=`<p>ℹ️ Belum dianggarkan: ${nm(nb)}</p>`;
+    return h||'<p>✅ Semua anggaran aman. Celi bangga! 🎉</p>';
+  }catch(e){return ''}
+}
+const celiOpts=()=>[['penuh','Celi ceriwis (sapaan, tips, peringatan)'],['diam','Celi pendiam (hanya peringatan)'],['off','Sembunyikan Celi']].map(([v,t])=>`<option value="${v}" ${CELI.mode===v?'selected':''}>${t}</option>`).join('');
+function celiHelp(){
+  celiHush();
+  const bln=S.bulan?MON[S.bulan.getMonth()]+' '+S.bulan.getFullYear():'';
+  $('#sheet').innerHTML=`<div class="ov" onclick="closeForm()"></div><div class="sh">
+  <div class="shh"><b>Tanya Celi</b><button class="x" onclick="closeForm()">✕</button></div>
+  <div style="display:flex;gap:12px;align-items:center;margin:8px 0"><div class="celi-mini">${CELI_SVG}</div>
+  <div class="card" style="margin:0;font-size:14px;flex:1">Hai, aku <b>Celi</b>, celengan penjaga dompet kalian! ${celiTip()}</div></div>
+  <div class="card"><b>Status anggaran ${bln}</b>${celiStatus()}</div>
+  <b>Bantuan cepat</b>
+  ${CELI_HELP.map(([q,a])=>`<details class="hlp"><summary>${q}</summary>${a}</details>`).join('')}
+  <label>Sifat Celi</label><select onchange="setCeliMode(this.value)">${celiOpts()}</select>
+  <button class="btn out" onclick="closeForm()">Tutup</button></div>`;
+}
+function setCeliMode(v){
+  CELI.mode=v;celiSet('ckb_celi',v);
+  const c=document.getElementById('celi');if(c)c.classList.toggle('off',v==='off');
+  if(v==='off')celiHush();
+  else if(v==='penuh')celiSay('Yay, Celi balik! 🐷',{mood:'happy',ms:3000});
+  else toast('Celi sekarang hanya bicara saat ada peringatan');
+}
+
+/* --- kartu Celi di halaman Saya --- */
+const _hs10=htmlSaya;
+htmlSaya=function(){
+  const card=`<div class="card"><b>🐷 Celi, asisten keuangan</b><p class="mut" style="margin:6px 0">Celi memberi sapaan, tips, dan peringatan anggaran dengan gaya lucu.</p><select onchange="setCeliMode(this.value)">${celiOpts()}</select><button class="btn out" onclick="celiHelp()">Tanya Celi / Bantuan</button></div>`;
+  const key='<button class="btn out" onclick="openCats()">';
+  return _hs10().replace(key,()=>card+key);
+};
+
+/* --- reaksi Celi --- */
+const CELI_LINES={
+  over:['Waduh, {n} jebol! Dompet bilang "aduh" 😭 Rem dulu ya.','{n} lewat batas! Celi sampai keringetan 💦','Alarm! {n} melebihi jatah. Napas dulu, jangan klik beli~','{n} jebol… Besok kita puasa jajan, ya? 🥲'],
+  warn:['{n} tinggal sedikit lagi. Pelan-pelan ya 🐢','Awas, {n} sudah 80% lebih. Celi mulai deg-degan 😬'],
+  none:['Hmm, {n} belum punya jatah. Mau dibuatkan anggarannya?','{n} muncul tanpa anggaran. Siapa dia? 🕵️']
+};
+const CELI_HAPPY=['Tercatat! Celi kenyang koin 🪙','Sip, rapi! Dompet makin sehat 💚','Satu catatan lagi masuk celengan 🐷','Yeay, tercatat! Kamu rajin banget ✨'];
+const CELI_TIPS=[
+  'Tips: ketuk + lalu ✨ untuk mencatat dari foto struk. Males ngetik? Aku ngerti 📸',
+  'Ssst, ikon mata di pojok kanan atas bisa menyembunyikan nominal 👁️',
+  'Catat sekarang, jangan nanti. Ingatan cepat lupa, struk cepat pudar 🧾',
+  'Atur anggaran per pos di Laporan → Anggaran. Biar dompet punya pagar 🚧',
+  'Pasangan sudah gabung? Kode undangan ada di tab Saya 💌',
+  'Kopi kecil tiap hari itu bocor halus. Cek di Grafik ya ☕',
+  'Ketuk satu bulan di diagram batang untuk melihat angka pastinya 📊',
+  'Celi kenyang kalau dikasih catatan rapi 🪙'
+];
+
+if(typeof tampilPeringatan==='function'){
+  const _tp=tampilPeringatan;
+  tampilPeringatan=function(m){
+    celiHush();_tp(m);
+    try{
+      const ty=m.some(x=>x.t==='over')?'over':m.some(x=>x.t==='warn')?'warn':'none';
+      const nm=m.filter(x=>x.t===ty).map(x=>(x.x.match(/<b>(.*?)<\/b>/)||[])[1]).filter(Boolean).slice(0,2).join(' & ')||'Anggaran';
+      const p=document.querySelector('#sheet .sh p.mut');
+      if(p)p.innerHTML='🐷 <b>Celi:</b> '+celiPick(CELI_LINES[ty]).replace('{n}',nm);
+      if(ty==='over'&&CELI.mode!=='off'){celiMood('worry');celiAnim('shake');clearTimeout(CELI.t);CELI.t=setTimeout(celiHush,9000)}
+    }catch(e){}
+  };
+}
+const _toast10=toast;
+toast=function(m){
+  _toast10(m);
+  try{
+    if(typeof m!=='string')return;
+    if(/^🚨 Anggaran terlampaui/.test(m)){
+      const r=esc(m.replace(/^🚨 Anggaran terlampaui:\s*/,''));
+      celiSay('Kabar dari sebelah: <b>'+r+'</b> jebol! Pasangan lagi jajan nih 👀',{mood:'worry',force:true,ms:9000});
+    }else if(/tersimpan ✓/i.test(m)&&CELI.mode==='penuh'){
+      if(Math.random()<.5)celiSay(celiPick(CELI_HAPPY),{mood:'happy',ms:3500});
+      else{celiAnim('hop')}
+    }
+  }catch(e){}
+};
+if(typeof toggleHide==='function'){
+  const _th10=toggleHide;
+  toggleHide=function(){
+    _th10();celiBase();
+    celiSay(window.HIDE?'Ssst… Celi pakai kacamata hitam. Nominal aman dari mata usil 😎':'Oke, kacamata dilepas. Nominal tampil lagi 👀',{ms:3500});
+  };
+}
+
+/* --- sapaan pertama & tips berkala --- */
+function celiSapa(){
+  if(CELI.mode!=='penuh')return;
+  const first=!celiGet('ckb_celi_seen');celiSet('ckb_celi_seen','1');
+  let n=0;try{n=typeof overSet==='function'?overSet().size:0}catch(e){}
+  if(n&&!first){celiSay('Eh, ada anggaran yang jebol bulan ini 👀 Ketuk aku untuk lihat statusnya.',{mood:'worry',ms:8000});return}
+  const h=new Date().getHours();
+  let s=h>=4&&h<11?'Selamat pagi! Sudah sarapan? Jangan lupa catat jajannya 🍳':h<15?'Siang! Catat dulu makan siangnya sebelum lupa 🍜':h<18?'Sore~ Ada pengeluaran hari ini yang belum dicatat?':'Malam! Yuk tutup hari dengan catatan yang rapi 🌙';
+  if(first)s='Hai, aku <b>Celi</b>, celengan penjaga dompet kalian! Ketuk aku kapan saja kalau butuh bantuan 🐷';
+  celiSay(s,{ms:first?9000:6000});
+}
+const _render10=render;
+render=function(){
+  _render10();
+  if(!S.bookId||CELI.greeted)return;
+  CELI.greeted=true;celiBase();
+  setTimeout(celiSapa,1500);
+};
+setInterval(()=>{
+  if(CELI.mode!=='penuh'||!S.bookId||document.hidden||CELI.tips>=4)return;
+  if(document.querySelector('#sheet .sh'))return;
+  const b=document.getElementById('cbub');if(b&&b.classList.contains('show'))return;
+  if(Date.now()-CELI.last<90000)return;
+  CELI.tips++;celiSay(celiPick(CELI_TIPS));
+},30000);</script>
 </body>
 </html>
