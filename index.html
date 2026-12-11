@@ -1892,6 +1892,159 @@ async function mcAsk(q){
 /* ---------- sambungkan ke Mumu ---------- */
 const mumuPanduan=mumuHelp;                 /* jendela panduan lama */
 mumuHelp=function(){mumuChat()};            /* ketuk Mumu = buka chat */
-try{MU_TIPS.push('Mau tahu pengeluaran bulan ini? Ketuk aku lalu pilih pertanyaannya 🐮')}catch(e){}</script>
+try{MU_TIPS.push('Mau tahu pengeluaran bulan ini? Ketuk aku lalu pilih pertanyaannya 🐮')}catch(e){}/* ===== TAHAP 14: LAYAR TAMBAH BARU + KOLOM AI DI BAWAH ===== */
+document.head.insertAdjacentHTML('beforeend',`<style>
+#madd{position:fixed;inset:0;z-index:9;background:var(--bg);display:flex;flex-direction:column;max-width:520px;margin:0 auto}
+.ma-h{background:linear-gradient(160deg,#3F576F,#1E2C40);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 12px}
+.ma-top{display:flex;align-items:center;justify-content:space-between;font-size:17px}
+.ma-top button{background:none;border:0;color:#fff;font-size:15px;cursor:pointer;padding:6px 2px;min-width:56px}
+.ma-top button:last-child{text-align:right;font-size:18px}
+.ma-grid{flex:1;overflow-y:auto;padding:18px 8px;display:grid;grid-template-columns:repeat(4,1fr);gap:18px 2px;align-content:start}
+.ma-c{background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;color:var(--tx);font-size:12px;padding:0}
+.ma-c i{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:26px}
+.ma-c span{max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ma-bar{display:flex;align-items:center;gap:6px;padding:8px 10px calc(10px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line)}
+.ma-bar input[type=text]{margin:0;flex:1;min-width:0;border-radius:22px;padding:11px 14px}
+.ma-ib{width:38px;height:38px;border-radius:50%;border:0;background:var(--inp);color:var(--tx);font-size:18px;cursor:pointer;flex:none;padding:0;display:flex;align-items:center;justify-content:center}
+.ma-ib.rec{background:#E5484D;color:#fff;animation:mpulse .8s ease-in-out infinite}
+.ma-send{background:var(--line);color:var(--mut)}
+.ma-send.on{background:var(--g);color:#fff}
+#ma_load{display:none;position:absolute;inset:0;background:rgba(0,0,0,.5);color:#fff;font-size:15px;align-items:center;justify-content:center;flex-direction:column;gap:6px;text-align:center;padding:20px}
+#ma_load.on{display:flex}
+#sheet .aibtn,#sheet .tfbtn{display:none}
+</style>`);
+(function(){const m=document.querySelector('meta[name="viewport"]');if(m&&!/interactive-widget/.test(m.content))m.content+=',interactive-widget=resizes-content'})();
+
+const MA={tab:'pengeluaran',busy:false,rec:null};
+const _ofA=openForm;                     /* form nominal lama (untuk edit & isi nominal) */
+openForm=function(id){if(id)return _ofA(id);return openAdd()};
+openAI=function(){closeForm()};          /* "Coba lagi" cukup kembali ke layar tambah */
+
+function openAdd(){
+  if(document.getElementById('madd'))return;
+  try{mumuHush()}catch(e){}
+  closeForm();
+  const el=document.createElement('div');el.id='madd';
+  el.innerHTML=`<div class="ma-h"><div class="ma-top"><button onclick="maddTutup()">Batal</button><b>Tambahkan</b><button onclick="openCats(MA.tab)" aria-label="Kelola kategori">🏷️</button></div>
+  <div class="htog"><button id="mt_pengeluaran" onclick="maddTab('pengeluaran')">Pengeluaran</button><button id="mt_pemasukan" onclick="maddTab('pemasukan')">Pemasukan</button><button id="mt_transfer" onclick="maddTab('transfer')">Transfer</button></div></div>
+  <div class="ma-grid" id="ma_grid"></div>
+  <div class="ma-bar">
+    <button class="ma-ib" onclick="maiMenu()" aria-label="Tambah foto">＋</button>
+    <input id="ma_in" type="text" maxlength="300" placeholder="Untuk apa dan berapa?" oninput="maiInput()" onkeydown="if(event.key==='Enter')maiKirim()">
+    <button class="ma-ib" id="ma_mic" onclick="maiMic()" aria-label="Bicara">🎤</button>
+    <button class="ma-ib" onclick="document.getElementById('ma_cam').click()" aria-label="Kamera">📷</button>
+    <button class="ma-ib ma-send" id="ma_send" onclick="maiKirim()" aria-label="Kirim">➤</button>
+  </div>
+  <input type="file" id="ma_cam" accept="image/*" capture="environment" hidden onchange="maiFoto(this)">
+  <input type="file" id="ma_alb" accept="image/*" hidden onchange="maiFoto(this)">
+  <div id="ma_load"><div style="font-size:34px">✨</div><b>AI sedang membaca…</b><span>Bisa 5–15 detik</span></div>`;
+  document.body.appendChild(el);
+  maddTab(MA.tab==='pemasukan'?'pemasukan':'pengeluaran');
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){const m=document.getElementById('ma_mic');if(m)m.style.display='none'}
+}
+function maddTutup(){
+  if(MA.rec){try{MA.rec.stop()}catch(e){}}
+  const e=document.getElementById('madd');if(e)e.remove();
+}
+function maddTab(t){
+  if(t==='transfer')return openTf();
+  MA.tab=t;
+  ['pengeluaran','pemasukan','transfer'].forEach(k=>{const b=document.getElementById('mt_'+k);if(b)b.classList.toggle('on',k===t)});
+  maddGrid();
+}
+function maddGrid(){
+  const g=document.getElementById('ma_grid');if(!g)return;
+  const L=S.cats.filter(c=>c.tipe===MA.tab);
+  g.innerHTML=L.map(c=>`<button class="ma-c" onclick="maddPilih('${c.id}')"><i style="background:${esc(c.warna)}33">${esc(c.ikon)}</i><span>${esc(c.nama)}</span></button>`).join('')
+   +`<button class="ma-c" onclick="G.ct=MA.tab;openCat()"><i style="background:var(--line);color:var(--mut)">＋</i><span>Baru</span></button>`;
+}
+function maddPilih(id){
+  const c=S.cats.find(x=>x.id===id);if(!c)return;
+  _ofA();
+  F.cat=id;setTipe(c.tipe);
+  const n=document.getElementById('f_nom');if(n)setTimeout(()=>n.focus(),60);
+}
+
+/* ---------- kolom AI di bawah ---------- */
+function maiInput(){
+  const i=document.getElementById('ma_in'),s=document.getElementById('ma_send');
+  if(i&&s)s.classList.toggle('on',i.value.trim().length>0);
+}
+function maiKirim(){
+  const i=document.getElementById('ma_in');if(!i)return;
+  const t=i.value.trim();
+  if(!t)return toast('Ketik dulu, mis. "makan nasi 3000"');
+  maiProses(t,null);
+}
+function maiMenu(){
+  $('#sheet').innerHTML=`<div class="ov" onclick="closeForm()"></div><div class="sh">
+  <button class="btn out" style="margin:0 0 8px" onclick="closeForm();document.getElementById('ma_cam').click()">📷 Kamera</button>
+  <button class="btn out" style="margin:0 0 8px" onclick="closeForm();document.getElementById('ma_alb').click()">🖼️ Album</button>
+  <button class="btn out" style="margin:0" onclick="closeForm()">Batal</button></div>`;
+}
+function maiFoto(inp){
+  const f=inp.files&&inp.files[0];inp.value='';
+  if(!f)return;
+  const url=URL.createObjectURL(f),im=new Image();
+  im.onload=()=>{
+    const s=Math.min(1,1024/Math.max(im.width,im.height));
+    const c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);
+    c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+    const d=c.toDataURL('image/jpeg',0.8);URL.revokeObjectURL(url);
+    const t=(document.getElementById('ma_in')||{}).value||'';
+    maiProses(t.trim(),d.split(',')[1]);
+  };
+  im.onerror=()=>{toast('Foto tidak bisa dibaca');URL.revokeObjectURL(url)};
+  im.src=url;
+}
+function maiMic(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR)return toast('Perekam suara tidak didukung di browser ini');
+  const mic=document.getElementById('ma_mic'),inp=document.getElementById('ma_in');
+  if(MA.rec){try{MA.rec.stop()}catch(e){}return}
+  const r=new SR();r.lang='id-ID';r.interimResults=true;r.continuous=false;
+  r.onresult=e=>{let t='';for(const x of e.results)t+=x[0].transcript;if(inp){inp.value=t;maiInput()}};
+  r.onend=()=>{MA.rec=null;if(mic)mic.classList.remove('rec')};
+  r.onerror=e=>{toast(e.error==='not-allowed'||e.error==='service-not-allowed'?'Izinkan mikrofon dulu di pengaturan browser':'Suara tidak terdengar, coba lagi')};
+  MA.rec=r;
+  try{r.start();if(mic)mic.classList.add('rec');toast('Silakan bicara…')}catch(e){MA.rec=null}
+}
+function maiLoad(on){const l=document.getElementById('ma_load');if(l)l.classList.toggle('on',!!on)}
+function maiKosong(){
+  $('#sheet').innerHTML=`<div class="ov" onclick="closeForm()"></div><div class="sh">
+  <div class="shh"><b>✨ Catat dengan AI</b><button class="x" onclick="closeForm()">✕</button></div>
+  <p>AI tidak menemukan transaksi. Coba tulis lebih jelas, misalnya <b>makan siang 25rb</b> atau <b>gajian 5jt</b>.</p>
+  <button class="btn" onclick="closeForm()">Oke</button></div>`;
+}
+async function maiProses(text,img){
+  if(MA.busy||(!text&&!img))return;
+  MA.busy=true;maiLoad(true);
+  const kat={pengeluaran:S.cats.filter(c=>c.tipe==='pengeluaran').map(c=>c.nama),pemasukan:S.cats.filter(c=>c.tipe==='pemasukan').map(c=>c.nama)};
+  let res;
+  try{
+    res=await sb.functions.invoke(typeof ASISTEN_FN!=='undefined'?ASISTEN_FN:'rapid-handler',
+      {body:{text:text||'',image:img||undefined,mime:'image/jpeg',today:ymd(new Date()),kategori:kat}});
+  }catch(e){res={error:e}}
+  MA.busy=false;maiLoad(false);
+  const d=res.data;
+  if(res.error||!d||d.ok===false)return aiGagal(d&&d.code);
+  if(!d.items||!d.items.length)return maiKosong();
+  A.items=d.items.map(x=>({...x,on:true}));
+  const i=document.getElementById('ma_in');if(i){i.value='';maiInput()}
+  openReview();
+}
+
+/* ---------- tutup layar tambah setelah tersimpan ---------- */
+const _sfA=saveForm;
+saveForm=async function(){await _sfA.apply(this,arguments);if(!document.getElementById('f_save'))maddTutup()};
+const _saA=simpanAI;
+simpanAI=async function(){await _saA.apply(this,arguments);if(!document.getElementById('rv_save'))maddTutup()};
+const _stA=saveTf;
+saveTf=async function(){await _stA.apply(this,arguments);if(!document.getElementById('tf_save'))maddTutup()};
+
+/* grid kategori ikut diperbarui saat data berubah */
+const _rA=render;
+render=function(){_rA();if(document.getElementById('madd'))maddGrid()};</script>
 </body>
 </html>
