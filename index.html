@@ -1631,6 +1631,267 @@ const logoMumu=()=>{
 const _va12=viewAuth;
 viewAuth=function(){_va12.apply(this,arguments);logoMumu()};
 const _vo12=viewOnboard;
-viewOnboard=function(){_vo12.apply(this,arguments);logoMumu()};(function(){const l=document.querySelector('link[rel="apple-touch-icon"]');if(l)l.href='apple-touch-icon.png?v=2';document.querySelectorAll('link[rel="icon"]').forEach(x=>x.href='icon-192.png?v=2')})();</script>
+viewOnboard=function(){_vo12.apply(this,arguments);logoMumu()};(function(){const l=document.querySelector('link[rel="apple-touch-icon"]');if(l)l.href='apple-touch-icon.png?v=2';document.querySelectorAll('link[rel="icon"]').forEach(x=>x.href='icon-192.png?v=2')})();/* ===== TAHAP 13: ASISTEN MUMU (CHAT) ===== */
+const ASISTEN_FN='rapid-handler';   /* nama function di Supabase */
+const MC_LIMIT=20;                  /* batas tanya bebas per hari */
+document.head.insertAdjacentHTML('beforeend',`<style>
+#mchat{position:fixed;inset:0;z-index:12;background:var(--bg);display:flex;flex-direction:column;max-width:520px;margin:0 auto}
+.mc-h{display:flex;align-items:center;justify-content:space-between;gap:8px;background:linear-gradient(160deg,#3F576F,#1E2C40);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 12px 12px;font-size:17px}
+.mc-h button{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:50%;width:36px;height:36px;font-size:18px;cursor:pointer;padding:0}
+.mc-b{flex:1;overflow-y:auto;padding:12px 14px}
+.mc-hero{text-align:center;padding:6px 8px 0}
+.mc-hero img{height:110px;width:auto;animation:mbobx 3s ease-in-out infinite;filter:drop-shadow(0 4px 8px rgba(0,0,0,.2))}
+.mc-hero p{color:var(--mut);font-size:13px;line-height:1.5;margin:8px 0 14px}
+#mc_intro.hide{display:none}
+.mc-chip{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0;font-size:14px;cursor:pointer;color:var(--tx)}
+.mc-m{max-width:90%;padding:10px 12px;border-radius:14px;margin:10px 0;font-size:14px;line-height:1.5;word-wrap:break-word}
+.mc-u{background:var(--g);color:#fff;margin-left:auto;border-bottom-right-radius:4px}
+.mc-a{background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px}
+.mc-a ol{padding-left:20px;margin:6px 0}.mc-a p{margin:6px 0}
+.mc-priv{display:flex;gap:8px;align-items:flex-start;padding:8px 14px 0;font-size:11px;line-height:1.4;color:var(--mut);background:var(--card);border-top:1px solid var(--line)}
+.mc-priv input{width:16px;height:16px;margin:1px 0 0;flex:none}
+.mc-in{display:flex;gap:8px;padding:8px 12px calc(10px + env(safe-area-inset-bottom));background:var(--card)}
+.mc-in input{margin:0;flex:1}
+.mc-in button{border:0;border-radius:50%;width:44px;height:44px;background:var(--g);color:#fff;font-size:18px;cursor:pointer;flex:none;padding:0}
+.mc-in button.ghost{background:var(--inp);color:var(--tx);border:1px solid var(--line)}
+@keyframes mbobx{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+</style>`);
+
+const MC={hist:[],busy:false};
+const mcHari=()=>ymd(new Date());
+const mcBln=()=>MON[S.bulan.getMonth()]+' '+S.bulan.getFullYear();
+const mcPas=()=>(S.members.find(m=>m.user_id!==S.user.id)?.profiles?.nama)||'Pasangan';
+const mcCm=()=>Object.fromEntries(S.cats.map(c=>[c.id,c.nama]));
+const mcNm=u=>u===S.user.id?'Kamu':((S.members.find(x=>x.user_id===u)?.profiles?.nama)||'Pasangan');
+const mcPersen=(v,t)=>((v/t*100).toFixed(1).replace('.',',').replace(',0',''))+'%';
+
+function mcKuota(){try{const o=JSON.parse(muGet('ckb_mumu_q')||'null');if(o&&o.d===mcHari())return o}catch(e){}return {d:mcHari(),n:0}}
+function mcKuotaTampil(){const e=document.getElementById('mc_q');if(e)e.textContent='Tanya bebas hari ini: '+Math.max(0,MC_LIMIT-mcKuota().n)+' dari '+MC_LIMIT+' tersisa'}
+function mcKuotaTambah(){const o=mcKuota();o.n++;muSet('ckb_mumu_q',JSON.stringify(o));mcKuotaTampil()}
+
+/* ---------- jawaban siap pakai (dihitung di aplikasi, tanpa AI) ---------- */
+function aPengeluaran(){
+  if(!S.tx.length)return `Belum ada transaksi di <b>${mcBln()}</b>.`;
+  const E=S.tx.filter(t=>t.tipe==='pengeluaran'),I=S.tx.filter(t=>t.tipe==='pemasukan');
+  const tot=jml(E),me=jml(E.filter(t=>t.created_by===S.user.id)),inc=jml(I);
+  return `Ringkasan <b>${mcBln()}</b>:<br>• Pengeluaran: <b>${rp(tot)}</b><br>&nbsp;&nbsp;– Kamu: ${rp(me)}<br>&nbsp;&nbsp;– ${esc(mcPas())}: ${rp(tot-me)}<br>• Pemasukan: <b>${rp(inc)}</b><br>• Selisih: <b>${rp(inc-tot)}</b>`;
+}
+function aKategori(q){
+  const E=S.tx.filter(t=>t.tipe==='pengeluaran'),tot=jml(E),cm=mcCm();
+  if(!tot)return `Belum ada pengeluaran di <b>${mcBln()}</b>.`;
+  const by={};E.forEach(t=>{const k=cm[t.category_id]||'Tanpa kategori';by[k]=(by[k]||0)+t.nominal});
+  const rows=Object.entries(by).sort((a,b)=>b[1]-a[1]);
+  const words=String(q||'').toLowerCase().split(/[^a-z0-9-]+/).filter(w=>w.length>=4);
+  const hit=rows.find(([k])=>{const key=k.toLowerCase();return words.some(w=>key.includes(w)||w.includes(key))});
+  if(hit)return `<b>${esc(hit[0])}</b> di ${mcBln()}: <b>${rp(hit[1])}</b>, atau <b>${mcPersen(hit[1],tot)}</b> dari total pengeluaran ${rp(tot)}.`;
+  return `Pengeluaran ${mcBln()} (${rp(tot)}):<br>`+rows.slice(0,8).map(([k,v])=>`• ${esc(k)}: ${rp(v)} (${mcPersen(v,tot)})`).join('<br>');
+}
+function aAnggaran(){
+  const st=budStat();
+  if(!st.usesBudget)return 'Belum ada anggaran. Atur di <b>Laporan → Anggaran</b>: ketuk satu pos, isi jatah bulanannya. Setelah itu aku bisa memantau sisanya 🐮';
+  let h=`Anggaran <b>${mcBln()}</b>:<br>`;
+  const T=st.total||st.sumB;
+  if(T>0){const sisa=T-st.spent;h+=`• Total: terpakai ${rp(st.spent)} dari ${rp(T)} → ${sisa<0?'<b>lebih '+rp(-sisa)+'</b> 🚨':'sisa <b>'+rp(sisa)+'</b>'}<br>`}
+  st.rows.filter(r=>r.b>0).sort((a,b)=>(b.s/b.b)-(a.s/a.b)).forEach(r=>{
+    const p=Math.round(r.s/r.b*100);
+    h+=`• ${esc(r.c.ikon)} ${esc(r.c.nama)}: ${rp(r.s)} / ${rp(r.b)} (${p}%) ${r.s>r.b?'🚨':p>=80?'⚠️':'✅'}<br>`;
+  });
+  const unb=st.rows.filter(r=>!r.b&&r.s>0&&r.c.id);
+  if(unb.length)h+=`<br>ℹ️ Belum dianggarkan: ${unb.map(r=>esc(r.c.nama)).join(', ')}`;
+  return h;
+}
+function aSiapa(){
+  const E=S.tx.filter(t=>t.tipe==='pengeluaran'),cm=mcCm();
+  if(!E.length)return `Belum ada pengeluaran di <b>${mcBln()}</b>, jadi belum ada yang jajan 😄`;
+  const me=E.filter(t=>t.created_by===S.user.id),pa=E.filter(t=>t.created_by!==S.user.id);
+  const top=a=>{const by={};a.forEach(t=>{const k=cm[t.category_id]||'Tanpa kategori';by[k]=(by[k]||0)+t.nominal});const e=Object.entries(by).sort((x,y)=>y[1]-x[1])[0];return e?` (terbanyak: ${esc(e[0])} ${rp(e[1])})`:''};
+  const a=jml(me),b=jml(pa),pas=esc(mcPas());
+  const menang=a===b?'Seimbang! 🤝':(a>b?'Bulan ini <b>Kamu</b> yang lebih banyak jajan 😄':`Bulan ini <b>${pas}</b> yang lebih banyak jajan 😄`);
+  return `${menang}<br>• Kamu: <b>${rp(a)}</b>${top(me)}<br>• ${pas}: <b>${rp(b)}</b>${top(pa)}`;
+}
+function aSaldo(){
+  const sal=a=>S.saldo[a.id]??a.saldo_awal;
+  const aset=S.accts.filter(a=>!LIAB.includes(a.grup)).reduce((s,a)=>s+sal(a),0);
+  const liab=-S.accts.filter(a=>LIAB.includes(a.grup)).reduce((s,a)=>s+sal(a),0);
+  return `Kekayaan bersih: <b>${rp(aset-liab)}</b><br>`+S.accts.map(a=>`• ${esc(a.nama)} (${esc(a.grup)}): ${rp(sal(a))}`).join('<br>')+(liab?`<br>Liabilitas: ${rp(liab)}`:'');
+}
+function aTerbesar(){
+  const E=S.tx.filter(t=>t.tipe==='pengeluaran').sort((a,b)=>b.nominal-a.nominal).slice(0,3),cm=mcCm();
+  if(!E.length)return `Belum ada pengeluaran di <b>${mcBln()}</b>.`;
+  return `3 pengeluaran terbesar ${mcBln()}:<br>`+E.map((t,i)=>`${i+1}. <b>${rp(t.nominal)}</b> · ${esc(cm[t.category_id]||'Tanpa kategori')}${t.catatan?' · '+esc(t.catatan):''} (${t.tanggal.slice(8)}/${t.tanggal.slice(5,7)}) oleh ${esc(mcNm(t.created_by))}`).join('<br>');
+}
+async function aBanding(){
+  const y=S.bulan.getFullYear(),m=S.bulan.getMonth();
+  const {data,error}=await sb.rpc('ringkasan_bulanan',{p_book:S.bookId,p_dari:ymd(new Date(y,m-1,1)),p_sampai:ymd(new Date(y,m+1,1))});
+  if(error)throw error;
+  const mp={};(data||[]).forEach(r=>mp[String(r.bulan).slice(0,7)]=r);
+  const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1);
+  const cur=mp[key(new Date(y,m,1))],prev=mp[key(new Date(y,m-1,1))];
+  const pe=cur?Number(cur.pengeluaran):0,pp=prev?Number(prev.pengeluaran):0,ni=cur?Number(cur.pemasukan):0,np=prev?Number(prev.pemasukan):0;
+  const bl=MON[(m+11)%12];
+  if(!pp)return `Belum ada data pengeluaran di ${bl}, jadi belum bisa dibandingkan. Pengeluaran ${mcBln()}: <b>${rp(pe)}</b>.`;
+  const d=pe-pp,p=Math.abs(Math.round(d/pp*100));
+  const ket=d===0?'sama persis':(d>0?`<b>naik ${rp(d)} (${p}%)</b> 📈`:`<b>turun ${rp(-d)} (${p}%)</b> 📉`);
+  return `Pengeluaran ${mcBln()}: <b>${rp(pe)}</b><br>Pengeluaran ${bl}: ${rp(pp)}<br>→ ${ket}<br><br>Pemasukan: ${rp(ni)} (${bl}: ${rp(np)})`;
+}
+function aCara(q){
+  const s=String(q||'').toLowerCase();
+  const peta=[[/anggaran/,/anggaran/i],[/transfer/,/transfer/i],[/\bai\b|struk|foto|otomatis/,/AI/],[/undang|pasangan|kode/,/undang/i],[/sembunyi|nominal|mata/,/sembunyi/i],[/pasang|install|layar utama/,/memasang/i],[/ekspor|csv|unduh/,/ekspor/i],[/catat|tambah|input/,/mencatat/i]];
+  for(const [rq,rt] of peta){
+    if(!rq.test(s))continue;
+    const it=MU_HELP.find(h=>rt.test(h[0]));
+    if(it)return `<b>${it[0]}</b>${it[1]}`;
+  }
+  return null;
+}
+function mcIntent(q){
+  const s=q.toLowerCase();
+  if(/kenapa|mengapa|\bkok\b|analisis|saran|tips|hemat|rekomendasi|menurut/.test(s))return null;
+  if(/(sisa|jatah|tersisa).*anggaran|anggaran.*(sisa|tersisa|jatah)/.test(s))return 'anggaran';
+  if(/\bcara\b|bagaimana (mengatur|membuat|memasang|mengundang|mencatat)|gimana|langkah/.test(s))return 'cara';
+  if(/siapa.*(boros|jajan|paling banyak|terbanyak)/.test(s))return 'siapa';
+  if(/saldo|kekayaan|aset|rekening (kami|saya|kita)/.test(s))return 'saldo';
+  if(/terbesar|paling mahal|tertinggi/.test(s))return 'terbesar';
+  if(/bandingkan|dibanding|bulan lalu|vs bulan/.test(s))return 'banding';
+  if(/persen|proporsi|rincian|per kategori/.test(s))return 'kategori';
+  if(/(total|berapa).*pengeluaran|pengeluaran.*(bulan ini|kami)/.test(s))return 'pengeluaran';
+  return null;
+}
+async function mcLokal(intent,q){
+  switch(intent){
+    case 'pengeluaran':return aPengeluaran();
+    case 'kategori':return aKategori(q);
+    case 'anggaran':return aAnggaran();
+    case 'siapa':return aSiapa();
+    case 'saldo':return aSaldo();
+    case 'terbesar':return aTerbesar();
+    case 'banding':return await aBanding();
+    case 'cara':return aCara(q);
+  }
+  return null;
+}
+
+/* ---------- tanya bebas (Gemini lewat Edge Function) ---------- */
+async function mcKonteks(){
+  const lengkap=muGet('ckb_mumu_lengkap')==='1';
+  const y=S.bulan.getFullYear(),m=S.bulan.getMonth(),cm=mcCm();
+  const E=S.tx.filter(t=>t.tipe==='pengeluaran'),I=S.tx.filter(t=>t.tipe==='pemasukan');
+  const kat={};E.forEach(t=>{const k=cm[t.category_id]||'Tanpa kategori';kat[k]=(kat[k]||0)+t.nominal});
+  const org={};E.forEach(t=>{const k=mcNm(t.created_by);org[k]=(org[k]||0)+t.nominal});
+  const st=budStat();
+  const ctx={
+    catatan:"Semua angka dalam Rupiah dan sudah dihitung aplikasi. 'Kamu' = orang yang bertanya.",
+    tanggal_hari_ini:mcHari(),
+    bulan_dilihat:MON[m]+' '+y,
+    ringkasan_bulan_dilihat:{pengeluaran:jml(E),pemasukan:jml(I),jumlah_transaksi:S.tx.length,pengeluaran_per_kategori:kat,pengeluaran_per_orang:org},
+    anggaran_bulanan:{total:st.total||null,per_pos:st.rows.filter(r=>r.b>0).map(r=>({pos:r.c.nama,anggaran:r.b,terpakai:r.s}))},
+    pos_belum_dianggarkan:st.usesBudget?st.rows.filter(r=>!r.b&&r.s>0&&r.c.id).map(r=>r.c.nama):[],
+    rekening:S.accts.map(a=>({nama:a.nama,grup:a.grup,saldo:S.saldo[a.id]??a.saldo_awal})),
+    transfer_bulan_dilihat:{jumlah:(S.tf||[]).length,total:jml(S.tf||[])}
+  };
+  try{
+    const dari=ymd(new Date(y,m-5,1)),sampai=ymd(new Date(y,m+1,1));
+    const [a,b]=await Promise.all([
+      sb.rpc('ringkasan_bulanan',{p_book:S.bookId,p_dari:dari,p_sampai:sampai}),
+      sb.rpc('pengeluaran_kategori_bulanan',{p_book:S.bookId,p_dari:dari,p_sampai:sampai})]);
+    if(!a.error)ctx.enam_bulan_terakhir=(a.data||[]).map(r=>({bulan:String(r.bulan).slice(0,7),pengeluaran:Number(r.pengeluaran),pemasukan:Number(r.pemasukan)}));
+    if(!b.error){const mp={};(b.data||[]).forEach(r=>{const k=String(r.bulan).slice(0,7);(mp[k]=mp[k]||{})[cm[r.category_id]||'Tanpa kategori']=Number(r.total)});ctx.pengeluaran_per_kategori_per_bulan=mp}
+  }catch(e){}
+  if(lengkap){
+    try{
+      const d=new Date();d.setDate(d.getDate()-60);
+      const {data}=await sb.from('transactions').select('tanggal,tipe,nominal,catatan,category_id,created_by')
+        .eq('book_id',S.bookId).gte('tanggal',ymd(d)).order('tanggal',{ascending:false}).limit(300);
+      ctx.transaksi_60_hari_terakhir=(data||[]).map(t=>({tgl:t.tanggal,tipe:t.tipe,kategori:cm[t.category_id]||'-',nominal:t.nominal,catatan:(t.catatan||'').slice(0,60),oleh:mcNm(t.created_by)}));
+    }catch(e){}
+  }else ctx.catatan_detail='Catatan transaksi detail tidak dibagikan (mode hemat privasi). Hanya total dan ringkasan.';
+  return ctx;
+}
+function fmtAI(t){
+  let s=String(t||'');
+  if(window.HIDE)s=s.replace(/Rp\s?\d[\d.,]*(\s?(rb|ribu|jt|juta|miliar)\b)?/gi,'Rp •••••');
+  return esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^[ \t]*[-*•][ \t]+/gm,'• ').replace(/\n/g,'<br>');
+}
+function mcGagal(code){
+  return {
+    quota:'Kuota AI gratis sedang habis. Coba lagi nanti (biasanya besok), atau pakai pertanyaan siap pakai di atas ya 🙏',
+    config:'Asisten AI belum siap: kunci Gemini belum terpasang di Supabase.',
+    kosong:'Function di Supabase belum diperbarui ke versi Tahap 13. Ganti kodenya dulu, lalu coba lagi.',
+    besar:'Datanya terlalu besar untuk dikirim. Coba matikan opsi "catatan transaksi 60 hari" di bawah.',
+    auth:'Sesi login habis. Keluar lalu masuk lagi, ya.'
+  }[code]||'Mumu lagi pusing 😵 Coba lagi sebentar lagi, atau pakai pertanyaan siap pakai di atas.';
+}
+async function mcAI(q){
+  if(mcKuota().n>=MC_LIMIT)return {html:`Kuota tanya bebas hari ini sudah habis (${MC_LIMIT} pertanyaan). Pertanyaan siap pakai di atas tetap bisa dipakai tanpa batas 🐮`};
+  const ty=mcMsg('a','Mumu sedang berpikir… 🐮 <span style="opacity:.6">(bisa 5–15 detik)</span>');
+  let res;
+  try{
+    const konteks=await mcKonteks();
+    res=await sb.functions.invoke(ASISTEN_FN,{body:{mode:'tanya',pertanyaan:q,riwayat:MC.hist.slice(-6),konteks,today:mcHari()}});
+  }catch(e){res={error:e}}
+  ty.remove();
+  const d=res.data;
+  if(res.error||!d||d.ok===false)return {html:mcGagal(d&&d.code)};
+  mcKuotaTambah();
+  return {html:fmtAI(d.jawaban),plain:d.jawaban};
+}
+
+/* ---------- tampilan chat ---------- */
+const MC_CHIPS=['Berapa pengeluaran kami bulan ini?','Berapa persen pengeluaran untuk makan?','Berapa sisa anggaran?','Siapa yang paling banyak jajan?','Bagaimana saldo semua rekening?','Pengeluaran terbesar bulan ini?','Bandingkan dengan bulan lalu','Bagaimana cara mengatur anggaran?'];
+function mcMsg(tipe,html){
+  const box=document.getElementById('mc_msgs');if(!box)return document.createElement('div');
+  const d=document.createElement('div');d.className='mc-m '+(tipe==='u'?'mc-u':'mc-a');d.innerHTML=html;
+  box.appendChild(d);const b=document.getElementById('mc_body');if(b)b.scrollTop=b.scrollHeight;
+  return d;
+}
+function mumuChat(){
+  if(document.getElementById('mchat'))return;
+  try{mumuHush()}catch(e){}
+  closeForm();
+  const on=muGet('ckb_mumu_lengkap')==='1';
+  const el=document.createElement('div');el.id='mchat';
+  el.innerHTML=`<div class="mc-h"><button onclick="mcTutup()" aria-label="Kembali">←</button><b>Asisten Mumu</b><button onclick="mcPanduan()" aria-label="Panduan" title="Panduan">📖</button></div>
+  <div class="mc-b" id="mc_body">
+    <div id="mc_intro"><div class="mc-hero"><img src="maskot.png" alt="Mumu"><p>Halo! Aku Mumu. Aku bisa membantu menganalisis pengeluaran, membandingkan antar bulan, dan menjawab cara memakai aplikasi.</p></div>
+    <div class="mut" style="margin:0 0 4px">Coba tanyakan seperti ini</div>
+    ${MC_CHIPS.map((c,i)=>`<button class="mc-chip" onclick="mcChip(${i})">${c}</button>`).join('')}</div>
+    <div id="mc_msgs"></div>
+  </div>
+  <label class="mc-priv"><input type="checkbox" ${on?'checked':''} onchange="muSet('ckb_mumu_lengkap',this.checked?'1':'0')"><span>Izinkan Mumu membaca catatan transaksi 60 hari terakhir (lebih lengkap). Untuk tanya bebas, ringkasan keuangan dikirim ke Gemini. <span id="mc_q"></span></span></label>
+  <div class="mc-in"><button class="ghost" onclick="mcIntro()" aria-label="Contoh pertanyaan">💡</button><input id="mc_in" maxlength="500" placeholder="Tanyakan tentang keuangan atau cara pakai aplikasi…" onkeydown="if(event.key==='Enter')mcKirim()"><button onclick="mcKirim()" aria-label="Kirim">➤</button></div>`;
+  document.body.appendChild(el);
+  mcKuotaTampil();
+}
+function mcTutup(){const e=document.getElementById('mchat');if(e)e.remove()}
+function mcPanduan(){mcTutup();mumuPanduan()}
+function mcIntro(){const i=document.getElementById('mc_intro'),b=document.getElementById('mc_body');if(!i)return;i.classList.toggle('hide');if(b)b.scrollTop=i.classList.contains('hide')?b.scrollHeight:0}
+function mcChip(i){mcAsk(MC_CHIPS[i])}
+function mcKirim(){const i=document.getElementById('mc_in');if(i)mcAsk(i.value)}
+async function mcAsk(q){
+  q=String(q||'').trim();if(!q||MC.busy)return;
+  const inp=document.getElementById('mc_in');if(inp)inp.value='';
+  const intro=document.getElementById('mc_intro');if(intro)intro.classList.add('hide');
+  mcMsg('u',esc(q));
+  MC.busy=true;
+  try{
+    let r=null;
+    const intent=mcIntent(q);
+    if(intent){
+      const h=await mcLokal(intent,q);
+      if(h)r={html:h,plain:h.replace(/<br>/g,'\n').replace(/<[^>]+>/g,'').replace(/&nbsp;/g,' ')};
+    }
+    if(!r)r=await mcAI(q);
+    mcMsg('a',r.html);
+    if(r.plain){MC.hist.push({r:'user',t:q},{r:'model',t:r.plain});if(MC.hist.length>12)MC.hist.splice(0,MC.hist.length-12)}
+  }catch(e){
+    mcMsg('a','Waduh, ada yang error: '+esc(e&&e.message?e.message:String(e)));
+  }
+  MC.busy=false;
+}
+
+/* ---------- sambungkan ke Mumu ---------- */
+const mumuPanduan=mumuHelp;                 /* jendela panduan lama */
+mumuHelp=function(){mumuChat()};            /* ketuk Mumu = buka chat */
+try{MU_TIPS.push('Mau tahu pengeluaran bulan ini? Ketuk aku lalu pilih pertanyaannya 🐮')}catch(e){}</script>
 </body>
 </html>
