@@ -2518,6 +2518,194 @@ openForm=function(id){
 try{
   MU_HELP.push(['Cara mencari transaksi','<ol><li>Di <b>Riwayat</b>, ketuk ikon 🔍 di pojok kiri atas.</li><li>Ketik kata kunci (catatan, kategori, rekening, atau nominal).</li><li>Persempit dengan filter jenis, orang, kategori, rekening, dan tanggal.</li></ol><p>Pencarian mencakup semua bulan.</p>']);
   MU_HELP.push(['Cara memakai favorit','<ol><li>Ketuk satu transaksi di Riwayat, lalu <b>⭐ Jadikan favorit</b>.</li><li>Di layar <b>Tambahkan</b>, favoritmu muncul sebagai tombol di atas kategori. Ketuk untuk mengisi otomatis, periksa, lalu Simpan.</li><li>Untuk mengulang transaksi lama, pilih <b>📋 Catat lagi</b>.</li></ol>']);
+}catch(e){}/* ===== TAHAP 17: TRANSAKSI BERULANG ===== */
+const BER={last:0,busy:false,done:false};
+const BER_FREK={mingguan:'Mingguan',bulanan:'Bulanan',tahunan:'Tahunan'};
+let BF={id:null,tipe:'pengeluaran',v:{}};
+S.rec=[];
+
+/* tanggal berikutnya: sama persis dengan fungsi maju_jadwal di database */
+function berMaju(jangkar,frek,cur){
+  const [jy,jm,jd]=jangkar.split('-').map(Number),[cy,cm,cd]=cur.split('-').map(Number);
+  const p2=n=>String(n).padStart(2,'0'),F=(y,m,d)=>y+'-'+p2(m)+'-'+p2(d),dim=(y,m)=>new Date(y,m,0).getDate();
+  if(frek==='mingguan'){const d=new Date(cy,cm-1,cd+7);return F(d.getFullYear(),d.getMonth()+1,d.getDate())}
+  if(frek==='bulanan'){let y=cy,m=cm+1;if(m>12){m=1;y++}return F(y,m,Math.min(jd,dim(y,m)))}
+  const y=cy+1;return F(y,jm,Math.min(jd,dim(y,jm)));
+}
+const berTgl=s=>{const d=pd(s);return d.getDate()+' '+MON[d.getMonth()].slice(0,3)+' '+d.getFullYear()};
+const tfById=id=>(S.tf||[]).find(x=>x.id===id)||((CR.all.find(r=>r.k==='tf'&&r.id===id)||{}).raw);
+
+/* ---------- muat data & jalankan otomatis ---------- */
+const _lb17=loadBase;
+loadBase=async function(){
+  await _lb17.apply(this,arguments);
+  try{const {data,error}=await sb.from('recurring').select('*').eq('book_id',S.bookId).order('next_due');S.rec=error?[]:data}catch(e){S.rec=[]}
+};
+subscribe=function(){
+  if(S.ch)sb.removeChannel(S.ch);
+  S.ch=sb.channel('buku');
+  ['transactions','transfers','accounts','categories','book_members','budgets','templates','recurring'].forEach(t=>
+    S.ch.on('postgres_changes',{event:'*',schema:'public',table:t},()=>refresh()));
+  S.ch.subscribe();
+};
+async function jalankanBerulang(paksa){
+  if(!S.bookId||BER.busy)return 0;
+  if(!paksa&&Date.now()-BER.last<60000)return 0;
+  BER.busy=true;BER.last=Date.now();
+  let total=0;
+  try{
+    for(let i=0;i<5;i++){
+      const {data,error}=await sb.rpc('jalankan_berulang');
+      if(error){console.warn('jalankan_berulang',error.message);break}
+      const n=Number(data)||0;total+=n;
+      if(n<500)break;
+    }
+  }catch(e){}
+  BER.busy=false;
+  if(total>0){await loadBase();await loadTx();render();toast(total+' transaksi berulang dicatat otomatis 🔁')}
+  return total;
+}
+const _rB=render;
+render=function(){
+  _rB();
+  if(S.bookId&&!BER.done){BER.done=true;setTimeout(()=>jalankanBerulang(true),1200)}
+};
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&S.bookId&&Date.now()-BER.last>30*60000)jalankanBerulang(true);
+});
+
+/* ---------- tanda 🔁 di Riwayat ---------- */
+const _hr17=htmlRiwayat;
+htmlRiwayat=function(){
+  let h=_hr17();
+  (S.tx||[]).forEach(t=>{if(t.recurring_id)h=h.replace(new RegExp("(onclick=\"openForm\\('"+t.id+"'\\)\"[\\s\\S]*?<b>)"),'$1🔁 ')});
+  (S.tf||[]).forEach(t=>{if(t.recurring_id)h=h.replace(new RegExp("(onclick=\"openTf\\('"+t.id+"'\\)\"[\\s\\S]*?<b>)"),'$1🔁 ')});
+  return h;
+};
+
+/* ---------- tombol di halaman Saya ---------- */
+const _hsB=htmlSaya;
+htmlSaya=function(){
+  const n=(S.rec||[]).filter(r=>r.aktif).length;
+  const card=`<div class="card"><b>🔁 Transaksi berulang</b><div class="mut" style="margin:6px 0">Gaji, cicilan, listrik, atau transfer jatah, tercatat otomatis. ${n?n+' aturan aktif.':'Belum ada aturan.'}</div><button class="btn out" onclick="berList()">Kelola transaksi berulang</button></div>`;
+  let h=_hsB();
+  const m='<div class="card"><b>🔐 Akun & data</b>';
+  if(h.indexOf(m)>=0)return h.replace(m,()=>card+m);
+  return h.replace('<button class="btn out" onclick="keluar()">',()=>card+'<button class="btn out" onclick="keluar()">');
+};
+
+/* ---------- daftar & form aturan ---------- */
+function berList(){
+  const L=S.rec||[];
+  $('#sheet').innerHTML=sheetBox('🔁 Transaksi berulang',
+    `<p class="mut">Dicatat otomatis saat kamu atau pasangan membuka aplikasi. Tanggal yang terlewat dicatat dengan tanggal aslinya.</p>`
+    +(L.length?L.map(r=>`<div class="row" style="border-radius:10px;margin:6px 0${r.aktif?'':';opacity:.55'}" onclick="berForm('${r.id}')">
+      <div class="ic" style="background:rgba(79,112,154,.18)">${r.tipe==='transfer'?'🔄':'🔁'}</div>
+      <div class="mid"><b>${esc(r.nama)}</b><span>${BER_FREK[r.frekuensi]} · ${r.aktif?'berikutnya '+berTgl(r.next_due):'dijeda'}</span></div>
+      <div class="amt ${r.tipe==='pengeluaran'?'neg':r.tipe==='pemasukan'?'pos':''}">${rp(r.nominal)}</div></div>`).join(''):'<p>Belum ada aturan. Ketuk tombol di bawah, atau buka satu transaksi di Riwayat lalu pilih 🔁 Ulangi otomatis.</p>')
+    +'<button class="btn" onclick="berForm()">＋ Aturan baru</button>');
+}
+function berForm(id){
+  const r=id?(S.rec||[]).find(x=>x.id===id):null;
+  BF={id:r?r.id:null,tipe:r?r.tipe:'pengeluaran',v:r?{category_id:r.category_id,account_id:r.account_id,to_account_id:r.to_account_id}:{}};
+  const hari=ymd(new Date());
+  $('#sheet').innerHTML=sheetBox(r?'Ubah aturan':'Aturan baru',`
+  <div class="seg2" id="bf_seg">${['pengeluaran','pemasukan','transfer'].map(t=>`<button id="bt_${t}" onclick="berTipe('${t}')">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')}</div>
+  <label>Nama aturan</label><input id="bf_nama" maxlength="40" placeholder="mis. Gaji, Listrik, Jatah istri" value="${esc(r?r.nama:'')}">
+  <label>Nominal</label><div class="nom"><span>Rp</span><input id="bf_nom" inputmode="numeric" placeholder="0" oninput="fmtNom(this)" value="${r?fmt(r.nominal):''}"></div>
+  <div id="bf_dyn"></div>
+  <label>Berulang</label><select id="bf_frek">${Object.keys(BER_FREK).map(k=>`<option value="${k}" ${r&&r.frekuensi===k?'selected':(!r&&k==='bulanan'?'selected':'')}>${BER_FREK[k]}</option>`).join('')}</select>
+  <label>${r?'Dicatat berikutnya pada':'Tanggal pertama dicatat'}</label><input type="date" id="bf_tgl" value="${r?r.next_due:hari}">
+  <div class="mut" style="font-size:12px">${r?'':'Kalau tanggalnya sudah lewat, yang terlewat langsung dicatat dengan tanggal aslinya. Hari yang tidak ada di bulan pendek (mis. tanggal 31) dicatat di hari terakhir bulan itu.'}</div>
+  <label>Catatan</label><input id="bf_cat" maxlength="200" placeholder="Opsional" value="${esc(r&&r.catatan?r.catatan:'')}">
+  ${r?`<label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:14px;color:var(--tx)"><input type="checkbox" id="bf_aktif" style="width:20px;height:20px;margin:0" ${r.aktif?'checked':''}> Aturan aktif (hilangkan centang untuk menjeda)</label>`:''}
+  <button class="btn" id="bf_save" onclick="berSimpan()">Simpan</button>${r?'<button class="btn del" onclick="berHapus()">Hapus aturan</button>':''}`);
+  berTipe(BF.tipe);
+}
+function berTipe(t){
+  BF.tipe=t;
+  ['pengeluaran','pemasukan','transfer'].forEach(k=>{const b=document.getElementById('bt_'+k);if(b)b.classList.toggle('on',k===t)});
+  const accOpt=sel=>S.accts.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${esc(a.nama)}</option>`).join('');
+  const v=BF.v||{};
+  const d=document.getElementById('bf_dyn');if(!d)return;
+  d.innerHTML=t==='transfer'
+    ?`<label>Dari rekening</label><select id="bf_acc">${accOpt(v.account_id)}</select><label>Ke rekening</label><select id="bf_to">${accOpt(v.to_account_id||(S.accts[1]&&S.accts[1].id))}</select>`
+    :`<label>Kategori</label><select id="bf_catid"><option value="">Tanpa kategori</option>${S.cats.filter(c=>c.tipe===t).map(c=>`<option value="${c.id}" ${c.id===v.category_id?'selected':''}>${esc(c.ikon)} ${esc(c.nama)}</option>`).join('')}</select><label>Rekening</label><select id="bf_acc">${accOpt(v.account_id)}</select>`;
+}
+async function berSimpan(){
+  const g=id=>{const e=document.getElementById(id);return e?e.value:''};
+  const nama=g('bf_nama').trim(),nominal=parseInt((g('bf_nom')||'').replace(/\D/g,''),10),tgl=g('bf_tgl'),tipe=BF.tipe;
+  if(!nama)return toast('Isi nama aturan');
+  if(!(nominal>0))return toast('Isi nominal dulu');
+  if(!tgl)return toast('Isi tanggal');
+  const acc=g('bf_acc'),to=g('bf_to');
+  if(tipe==='transfer'&&acc===to)return toast('Rekening asal dan tujuan harus berbeda');
+  const r=BF.id?(S.rec||[]).find(x=>x.id===BF.id):null;
+  const p={book_id:S.bookId,nama,tipe,nominal,account_id:acc,to_account_id:tipe==='transfer'?to:null,category_id:tipe==='transfer'?null:(g('bf_catid')||null),catatan:g('bf_cat').trim()||null,frekuensi:g('bf_frek')};
+  if(r){
+    const ak=document.getElementById('bf_aktif');p.aktif=ak?ak.checked:true;
+    if(r.next_due!==tgl){p.jangkar=tgl;p.next_due=tgl}      /* tanggal tidak diubah: hari jangkar tetap terjaga */
+    else if(r.frekuensi!==p.frekuensi){p.jangkar=tgl}
+  }else{p.jangkar=tgl;p.next_due=tgl;p.aktif=true}
+  const btn=document.getElementById('bf_save');if(btn)btn.disabled=true;
+  const res=BF.id?await sb.from('recurring').update(p).eq('id',BF.id):await sb.from('recurring').insert(p);
+  if(res.error){if(btn)btn.disabled=false;return toast(pesan(res.error))}
+  toast('Aturan tersimpan ✓');
+  await loadBase();
+  const n=await jalankanBerulang(true);
+  if(!n)render();
+  berList();
+}
+async function berHapus(){
+  if(!confirm('Hapus aturan ini? Transaksi yang sudah tercatat tetap ada.'))return;
+  const {error}=await sb.from('recurring').delete().eq('id',BF.id);
+  if(error)return toast(pesan(error));
+  toast('Aturan dihapus');await loadBase();render();berList();
+}
+
+/* ---------- jadikan berulang dari transaksi / transfer yang sudah ada ---------- */
+function berFormCepat(jenis,id,t,nama0){
+  const d=pd(t.tanggal).getDate();
+  $('#sheet').innerHTML=sheetBox('🔁 Ulangi otomatis',`<p class="mut">Catatan ini <b>tidak</b> dicatat ulang. Pengulangan dimulai dari periode berikutnya.</p>
+  <label>Nama aturan</label><input id="bd_nama" maxlength="40" value="${esc((nama0+'').slice(0,40))}">
+  <label>Berulang</label><select id="bd_frek"><option value="bulanan">Bulanan (tiap tanggal ${d})</option><option value="mingguan">Mingguan</option><option value="tahunan">Tahunan</option></select>
+  <button class="btn" onclick="berBuatCepat('${jenis}','${id}')">Simpan aturan</button>`);
+}
+function berDariTx(id){
+  const t=txById(id);if(!t)return;
+  const kat=S.cats.find(c=>c.id===t.category_id);
+  berFormCepat('tx',id,t,t.catatan||(kat&&kat.nama)||'Berulang');
+}
+function berDariTf(id){
+  const t=tfById(id);if(!t)return;
+  berFormCepat('tf',id,t,t.catatan||'Transfer rutin');
+}
+async function berBuatCepat(jenis,id){
+  const nama=document.getElementById('bd_nama').value.trim(),frek=document.getElementById('bd_frek').value;
+  if(!nama)return toast('Isi nama aturan');
+  const t=jenis==='tx'?txById(id):tfById(id);if(!t)return;
+  const p={book_id:S.bookId,nama,tipe:jenis==='tx'?t.tipe:'transfer',nominal:t.nominal,
+    account_id:jenis==='tx'?t.account_id:t.from_account,to_account_id:jenis==='tx'?null:t.to_account,
+    category_id:jenis==='tx'?(t.category_id||null):null,catatan:t.catatan||null,frekuensi:frek,jangkar:t.tanggal,next_due:berMaju(t.tanggal,frek,t.tanggal),aktif:true};
+  const {error}=await sb.from('recurring').insert(p);
+  if(error)return toast(pesan(error));
+  closeForm();toast('Aturan berulang dibuat 🔁 Berikutnya '+berTgl(p.next_due));
+  await loadBase();render();
+}
+const _of17=openForm;
+openForm=function(id){
+  const r=_of17.apply(this,arguments);
+  if(id){const sh=document.querySelector('#sheet .sh');if(sh)sh.insertAdjacentHTML('beforeend',`<button class="btn out" onclick="berDariTx('${id}')">🔁 Ulangi otomatis…</button>`)}
+  return r;
+};
+const _tf17=openTf;
+openTf=function(id){
+  const r=_tf17.apply(this,arguments);
+  if(id){const sh=document.querySelector('#sheet .sh');if(sh)sh.insertAdjacentHTML('beforeend',`<button class="btn out" onclick="berDariTf('${id}')">🔁 Ulangi otomatis…</button>`)}
+  return r;
+};
+try{
+  MU_HELP.push(['Cara membuat transaksi berulang','<ol><li>Buka tab <b>Saya</b> → <b>Kelola transaksi berulang</b> → <b>＋ Aturan baru</b>. Atau ketuk satu transaksi di Riwayat lalu <b>🔁 Ulangi otomatis…</b>.</li><li>Pilih jenis, nominal, rekening, dan seberapa sering.</li><li>Transaksinya tercatat otomatis saat salah satu dari kalian membuka aplikasi, dengan tanda 🔁 di Riwayat.</li></ol><p>Untuk berhenti, jeda atau hapus aturannya. Transaksi yang sudah tercatat tidak ikut terhapus.</p>']);
 }catch(e){}</script>
 </body>
 </html>
