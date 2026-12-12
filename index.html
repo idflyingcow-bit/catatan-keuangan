@@ -2303,6 +2303,221 @@ if(typeof mcGagal==='function'){
 try{
   MU_HELP.push(['Lupa sandi','<ol><li>Di layar masuk, isi emailmu lalu ketuk <b>Lupa sandi?</b>.</li><li>Buka email dari Supabase (cek Spam), lalu ketuk tautannya.</li><li>Buat sandi baru, lalu masuk.</li></ol>']);
   MU_HELP.push(['Cara mencadangkan data','<ol><li>Buka tab <b>Saya</b> → <b>Akun & data</b>.</li><li>Ketuk <b>Unduh cadangan lengkap (JSON)</b> dan simpan filenya di tempat aman.</li><li>Untuk memulihkan, ketuk <b>Pulihkan dari cadangan</b> lalu pilih filenya.</li></ol>']);
+}catch(e){}/* ===== TAHAP 16: CARI & FILTER, FAVORIT, CATAT LAGI ===== */
+document.head.insertAdjacentHTML('beforeend',`<style>
+.srbtn{position:absolute;left:12px;top:calc(12px + env(safe-area-inset-top));width:34px;height:34px;border-radius:50%;border:0;background:rgba(255,255,255,.2);color:#fff;font-size:16px;cursor:pointer;padding:0;z-index:1}
+#mcari{position:fixed;inset:0;z-index:9;background:var(--bg);display:flex;flex-direction:column;max-width:520px;margin:0 auto}
+.cr-h{display:flex;align-items:center;gap:8px;background:linear-gradient(160deg,#3F576F,#1E2C40);padding:calc(10px + env(safe-area-inset-top)) 12px 12px}
+.cr-h button{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:50%;width:36px;height:36px;font-size:18px;cursor:pointer;padding:0;flex:none}
+.cr-h input{margin:0;flex:1;min-width:0;border-radius:20px;padding:10px 14px}
+.cr-f{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px 12px 8px;background:var(--card)}
+.cr-f select,.cr-f input{margin:0;padding:9px;font-size:13px}
+.cr-f label{font-size:11px;color:var(--mut);display:block}
+.cr-f .full{grid-column:1/-1}
+.cr-sum{padding:8px 14px;font-size:12px;color:var(--mut);background:var(--card);border-bottom:1px solid var(--line);line-height:1.5}
+.cr-list{flex:1;overflow-y:auto;padding-bottom:20px}
+.ma-fav{display:flex;gap:8px;overflow-x:auto;padding:10px 12px 0;flex:none}
+.fav-c{white-space:nowrap;border:1px solid var(--line);background:var(--card);color:var(--tx);border-radius:20px;padding:8px 12px;font-size:13px;cursor:pointer;flex:none}
+</style>`);
+
+const CR={all:[],limit:150,t:null,err:null};
+
+/* ---------- 1. Cari & filter ---------- */
+const _hr16=htmlRiwayat;
+htmlRiwayat=function(){
+  return _hr16().replace('<div class="hdr">','<div class="hdr" style="position:relative"><button class="srbtn" onclick="openCari()" aria-label="Cari transaksi">🔍</button>');
+};
+async function cariMuat(){
+  const ambil=async tbl=>{
+    let all=[],from=0;
+    for(;;){
+      const {data,error}=await sb.from(tbl).select('*').eq('book_id',S.bookId).order('tanggal',{ascending:false}).order('id').range(from,from+999);
+      if(error)throw error;
+      all=all.concat(data);if(data.length<1000||all.length>=20000)break;from+=1000;
+    }
+    return all;
+  };
+  try{
+    const [tx,tf]=await Promise.all([ambil('transactions'),ambil('transfers')]);
+    CR.all=[...tx.map(r=>({k:'tx',id:r.id,tipe:r.tipe,tanggal:r.tanggal,created_at:r.created_at,nominal:r.nominal,raw:r})),
+            ...tf.map(r=>({k:'tf',id:r.id,tipe:'transfer',tanggal:r.tanggal,created_at:r.created_at,nominal:r.nominal,raw:r}))];
+    CR.err=null;
+  }catch(e){CR.all=[];CR.err=pesan(e)}
+}
+function cariFilter(all,f){
+  const cn=Object.fromEntries(S.cats.map(c=>[c.id,c.nama.toLowerCase()])),an=Object.fromEntries(S.accts.map(a=>[a.id,a.nama.toLowerCase()]));
+  const kw=(f.q||'').trim().toLowerCase(),angka=/^[\d.\s]+$/.test(kw)?parseInt(kw.replace(/[.\s]/g,''),10):NaN;
+  return all.filter(r=>{
+    const x=r.raw;
+    if(f.tipe&&r.tipe!==f.tipe)return false;
+    if(f.cat&&(r.k!=='tx'||x.category_id!==f.cat))return false;
+    if(f.acc&&!(r.k==='tx'?x.account_id===f.acc:(x.from_account===f.acc||x.to_account===f.acc)))return false;
+    if(f.oleh==='saya'&&x.created_by!==S.user.id)return false;
+    if(f.oleh==='pasangan'&&x.created_by===S.user.id)return false;
+    if(f.dari&&r.tanggal<f.dari)return false;
+    if(f.smp&&r.tanggal>f.smp)return false;
+    if(kw){
+      if(!isNaN(angka)&&angka>0&&r.nominal===angka)return true;
+      const t=[x.catatan||'',r.k==='tx'?(cn[x.category_id]||''):'transfer',r.k==='tx'?(an[x.account_id]||''):((an[x.from_account]||'')+' '+(an[x.to_account]||''))].join(' ').toLowerCase();
+      if(!t.includes(kw))return false;
+    }
+    return true;
+  }).sort((a,b)=>a.tanggal===b.tanggal?String(b.created_at).localeCompare(String(a.created_at)):b.tanggal.localeCompare(a.tanggal));
+}
+function openCari(){
+  if(document.getElementById('mcari'))return;
+  try{mumuHush()}catch(e){}
+  closeForm();
+  const opt=(t)=>S.cats.filter(c=>c.tipe===t).map(c=>`<option value="${c.id}">${esc(c.ikon)} ${esc(c.nama)}</option>`).join('');
+  const el=document.createElement('div');el.id='mcari';
+  el.innerHTML=`<div class="cr-h"><button onclick="cariTutup()" aria-label="Kembali">←</button><input id="cr_q" type="text" placeholder="Cari catatan, kategori, rekening, nominal…" oninput="cariTunda()"></div>
+  <div class="cr-f">
+    <select id="cr_tipe" onchange="cariJalan()"><option value="">Semua jenis</option><option value="pengeluaran">Pengeluaran</option><option value="pemasukan">Pemasukan</option><option value="transfer">Transfer</option></select>
+    <select id="cr_oleh" onchange="cariJalan()"><option value="">Semua orang</option><option value="saya">Saya</option><option value="pasangan">Pasangan</option></select>
+    <select id="cr_cat" onchange="cariJalan()"><option value="">Semua kategori</option><optgroup label="Pengeluaran">${opt('pengeluaran')}</optgroup><optgroup label="Pemasukan">${opt('pemasukan')}</optgroup></select>
+    <select id="cr_acc" onchange="cariJalan()"><option value="">Semua rekening</option>${S.accts.map(a=>`<option value="${a.id}">${esc(a.nama)}</option>`).join('')}</select>
+    <div><label>Dari tanggal</label><input id="cr_dari" type="date" onchange="cariJalan()"></div>
+    <div><label>Sampai tanggal</label><input id="cr_smp" type="date" onchange="cariJalan()"></div>
+    <button class="btn out full" style="margin:2px 0 0;padding:8px" onclick="cariReset()">Atur ulang pencarian</button>
+  </div>
+  <div class="cr-sum" id="cr_sum">Memuat…</div>
+  <div class="cr-list" id="cr_list"></div>`;
+  document.body.appendChild(el);
+  CR.limit=150;
+  cariMuat().then(cariJalan);
+}
+function cariTutup(){const e=document.getElementById('mcari');if(e)e.remove()}
+function cariTunda(){clearTimeout(CR.t);CR.t=setTimeout(()=>{CR.limit=150;cariJalan()},300)}
+function cariReset(){
+  ['cr_q','cr_tipe','cr_oleh','cr_cat','cr_acc','cr_dari','cr_smp'].forEach(id=>{const e=document.getElementById(id);if(e)e.value=''});
+  CR.limit=150;cariJalan();
+}
+function cariSegarkan(){if(document.getElementById('mcari'))cariMuat().then(cariJalan)}
+function cariJalan(){
+  const g=id=>{const e=document.getElementById(id);return e?e.value:''};
+  const f={q:g('cr_q'),tipe:g('cr_tipe'),oleh:g('cr_oleh'),cat:g('cr_cat'),acc:g('cr_acc'),dari:g('cr_dari'),smp:g('cr_smp')};
+  const sum=document.getElementById('cr_sum'),box=document.getElementById('cr_list');
+  if(!sum||!box)return;
+  if(CR.err){sum.textContent='';box.innerHTML=`<div class="empty">Gagal memuat data: ${esc(CR.err)}</div>`;return}
+  const L=cariFilter(CR.all,f);
+  let ex=0,inc=0,tf=0,nex=0,ninc=0,ntf=0;
+  L.forEach(r=>{if(r.tipe==='pengeluaran'){ex+=r.nominal;nex++}else if(r.tipe==='pemasukan'){inc+=r.nominal;ninc++}else{tf+=r.nominal;ntf++}});
+  sum.innerHTML=`<b>${L.length}</b> hasil dari ${CR.all.length} catatan`+(L.length?`<br>Pengeluaran <b>${rp(ex)}</b> (${nex}) · Pemasukan <b>${rp(inc)}</b> (${ninc})`+(ntf?` · Transfer <b>${rp(tf)}</b> (${ntf})`:''):'');
+  if(!L.length){box.innerHTML='<div class="empty"><div class="logo">🔎</div>Tidak ada yang cocok.<br>Coba kata lain atau atur ulang filter.</div>';return}
+  const cm=Object.fromEntries(S.cats.map(c=>[c.id,c])),am=Object.fromEntries(S.accts.map(a=>[a.id,a.nama]));
+  const nm=Object.fromEntries(S.members.map(m=>[m.user_id,(m.profiles&&m.profiles.nama)||'?']));
+  const oleh=u=>u===S.user.id?'Kamu':(nm[u]||'Pasangan');
+  const tgl=s=>{const d=pd(s);return d.getDate()+' '+MON[d.getMonth()].slice(0,3)+' '+d.getFullYear()};
+  box.innerHTML=L.slice(0,CR.limit).map(r=>{
+    const x=r.raw;
+    if(r.k==='tf')return `<div class="row" onclick="cariBuka('tf','${r.id}')"><div class="ic" style="background:rgba(59,130,246,.18)">🔄</div>
+      <div class="mid"><b>Transfer</b><span>${tgl(r.tanggal)}${x.catatan?' · '+esc(x.catatan):''}</span><span>${esc(am[x.from_account]||'?')} → ${esc(am[x.to_account]||'?')} · ${esc(oleh(x.created_by))}</span></div>
+      <div class="amt" style="color:#3B82F6">${rp(r.nominal)}</div></div>`;
+    const c=cm[x.category_id]||{nama:'Tanpa kategori',ikon:'📦',warna:'#94A3B8'};
+    return `<div class="row" onclick="cariBuka('tx','${r.id}')"><div class="ic" style="background:${esc(c.warna)}33">${esc(c.ikon)}</div>
+      <div class="mid"><b>${esc(c.nama)}</b><span>${tgl(r.tanggal)}${x.catatan?' · '+esc(x.catatan):''}</span><span>${esc(am[x.account_id]||'')} · ${esc(oleh(x.created_by))}</span></div>
+      <div class="amt ${r.tipe==='pengeluaran'?'neg':'pos'}">${r.tipe==='pengeluaran'?'-':'+'}${rp(r.nominal)}</div></div>`;
+  }).join('')+(L.length>CR.limit?`<div style="padding:12px 16px"><button class="btn out" onclick="CR.limit+=150;cariJalan()">Tampilkan lebih banyak (${L.length-CR.limit} lagi)</button></div>`:'');
+}
+const txById=id=>S.tx.find(x=>x.id===id)||((CR.all.find(r=>r.k==='tx'&&r.id===id)||{}).raw);
+function cariBuka(k,id){
+  const r=CR.all.find(x=>x.k===k&&x.id===id);if(!r)return;
+  /* form dibuka dengan data baris ini, lalu baris sementara dibuang agar total bulan tidak berubah */
+  if(k==='tx'){const ada=S.tx.some(x=>x.id===id);if(!ada)S.tx.push(r.raw);try{openForm(id)}finally{if(!ada)S.tx=S.tx.filter(x=>x.id!==id)}}
+  else{const ada=(S.tf||[]).some(x=>x.id===id);if(!ada)S.tf=(S.tf||[]).concat([r.raw]);try{openTf(id)}finally{if(!ada)S.tf=S.tf.filter(x=>x.id!==id)}}
+}
+const _sf16=saveForm;saveForm=async function(){const r=await _sf16.apply(this,arguments);cariSegarkan();return r};
+const _dt16=delTx;delTx=async function(){const r=await _dt16.apply(this,arguments);cariSegarkan();return r};
+const _st16=saveTf;saveTf=async function(){const r=await _st16.apply(this,arguments);cariSegarkan();return r};
+const _dtf16=delTf;delTf=async function(){const r=await _dtf16.apply(this,arguments);cariSegarkan();return r};
+
+/* ---------- 2. Favorit ---------- */
+S.tpl=[];
+const _lb16=loadBase;
+loadBase=async function(){
+  await _lb16.apply(this,arguments);
+  try{const {data,error}=await sb.from('templates').select('*').eq('book_id',S.bookId).order('created_at');S.tpl=error?[]:data}catch(e){S.tpl=[]}
+};
+subscribe=function(){
+  if(S.ch)sb.removeChannel(S.ch);
+  S.ch=sb.channel('buku');
+  ['transactions','transfers','accounts','categories','book_members','budgets','templates'].forEach(t=>
+    S.ch.on('postgres_changes',{event:'*',schema:'public',table:t},()=>refresh()));
+  S.ch.subscribe();
+};
+function prefillForm(v){
+  const buka=typeof _ofA==='function'?_ofA:openForm;
+  buka();
+  if(v.category_id&&S.cats.some(c=>c.id===v.category_id))F.cat=v.category_id;
+  setTipe(v.tipe);
+  const n=document.getElementById('f_nom');if(n&&v.nominal)n.value=fmt(v.nominal);
+  const a=document.getElementById('f_acc');if(a&&v.account_id&&S.accts.some(x=>x.id===v.account_id))a.value=v.account_id;
+  const c=document.getElementById('f_cat');if(c&&v.catatan)c.value=v.catatan;
+  if(n)setTimeout(()=>{n.focus();if(n.select)n.select()},60);
+}
+function favRender(){
+  const g=document.getElementById('ma_grid');if(!g)return;
+  let f=document.getElementById('ma_fav');
+  if(!f){g.insertAdjacentHTML('beforebegin','<div id="ma_fav" class="ma-fav"></div>');f=document.getElementById('ma_fav')}
+  if(!f)return;
+  const semua=S.tpl||[],L=semua.filter(t=>t.tipe===MA.tab);
+  f.style.display=semua.length?'flex':'none';
+  f.innerHTML=L.map(t=>`<button class="fav-c" onclick="favPakai('${t.id}')">⭐ ${esc(t.label)}${t.nominal?' · '+rp(t.nominal):''}</button>`).join('')
+    +`<button class="fav-c" onclick="favKelola()" aria-label="Kelola favorit">⚙️ Kelola</button>`;
+}
+const _mg16=maddGrid;
+maddGrid=function(){_mg16.apply(this,arguments);favRender()};
+function favPakai(id){
+  const t=(S.tpl||[]).find(x=>x.id===id);if(!t)return;
+  prefillForm({tipe:t.tipe,category_id:t.category_id,account_id:t.account_id,nominal:t.nominal,catatan:t.catatan});
+}
+function favKelola(){
+  const L=S.tpl||[];
+  $('#sheet').innerHTML=sheetBox('Kelola favorit',(L.length?L.map(t=>{
+    const c=S.cats.find(x=>x.id===t.category_id);
+    return `<div class="row" style="border-radius:10px;margin:6px 0;cursor:default"><div class="mid"><b>⭐ ${esc(t.label)}</b><span>${t.tipe}${c?' · '+esc(c.nama):''}${t.nominal?' · '+rp(t.nominal):''}</span></div><button class="x" onclick="favHapus('${t.id}')" aria-label="Hapus">🗑️</button></div>`}).join('')
+    :'<p class="mut">Belum ada favorit. Ketuk satu transaksi di Riwayat, lalu pilih ⭐ Jadikan favorit.</p>')+'<button class="btn out" onclick="closeForm()">Tutup</button>');
+}
+async function favHapus(id){
+  const {error}=await sb.from('templates').delete().eq('id',id);
+  if(error)return toast(pesan(error));
+  await loadBase();favRender();favKelola();
+}
+function favForm(id){
+  const t=txById(id);if(!t)return;
+  const kat=S.cats.find(c=>c.id===t.category_id);
+  const nama=((t.catatan||(kat&&kat.nama)||'Favorit')+'').slice(0,40);
+  $('#sheet').innerHTML=sheetBox('Jadikan favorit',`<label>Nama favorit</label><input id="fv_nama" maxlength="40" value="${esc(nama)}">
+  <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;color:var(--tx)"><input type="checkbox" id="fv_nom" style="width:20px;height:20px;margin:0" checked> Simpan nominal juga (${rp(t.nominal)})</label>
+  <button class="btn" onclick="favSimpan('${id}')">Simpan favorit</button>`);
+}
+async function favSimpan(id){
+  const t=txById(id);if(!t)return;
+  const label=document.getElementById('fv_nama').value.trim();
+  if(!label)return toast('Isi nama favorit');
+  const p={book_id:S.bookId,label,tipe:t.tipe,nominal:document.getElementById('fv_nom').checked?t.nominal:null,category_id:t.category_id||null,account_id:t.account_id||null,catatan:t.catatan||null};
+  const {error}=await sb.from('templates').insert(p);
+  if(error)return toast(pesan(error));
+  closeForm();toast('Favorit tersimpan ⭐');await loadBase();favRender();
+}
+function catatLagi(id){
+  const t=txById(id);if(!t)return;
+  closeForm();
+  prefillForm({tipe:t.tipe,category_id:t.category_id,account_id:t.account_id,nominal:t.nominal,catatan:t.catatan});
+  toast('Disalin ke hari ini. Periksa lalu Simpan');
+}
+const _of16=openForm;
+openForm=function(id){
+  const r=_of16.apply(this,arguments);
+  if(id){
+    const sh=document.querySelector('#sheet .sh');
+    if(sh)sh.insertAdjacentHTML('beforeend',`<button class="btn out" onclick="catatLagi('${id}')">📋 Catat lagi (salin ke hari ini)</button><button class="btn out" onclick="favForm('${id}')">⭐ Jadikan favorit</button>`);
+  }
+  return r;
+};
+try{
+  MU_HELP.push(['Cara mencari transaksi','<ol><li>Di <b>Riwayat</b>, ketuk ikon 🔍 di pojok kiri atas.</li><li>Ketik kata kunci (catatan, kategori, rekening, atau nominal).</li><li>Persempit dengan filter jenis, orang, kategori, rekening, dan tanggal.</li></ol><p>Pencarian mencakup semua bulan.</p>']);
+  MU_HELP.push(['Cara memakai favorit','<ol><li>Ketuk satu transaksi di Riwayat, lalu <b>⭐ Jadikan favorit</b>.</li><li>Di layar <b>Tambahkan</b>, favoritmu muncul sebagai tombol di atas kategori. Ketuk untuk mengisi otomatis, periksa, lalu Simpan.</li><li>Untuk mengulang transaksi lama, pilih <b>📋 Catat lagi</b>.</li></ol>']);
 }catch(e){}</script>
 </body>
 </html>
