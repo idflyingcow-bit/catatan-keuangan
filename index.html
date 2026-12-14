@@ -2706,6 +2706,314 @@ openTf=function(id){
 };
 try{
   MU_HELP.push(['Cara membuat transaksi berulang','<ol><li>Buka tab <b>Saya</b> → <b>Kelola transaksi berulang</b> → <b>＋ Aturan baru</b>. Atau ketuk satu transaksi di Riwayat lalu <b>🔁 Ulangi otomatis…</b>.</li><li>Pilih jenis, nominal, rekening, dan seberapa sering.</li><li>Transaksinya tercatat otomatis saat salah satu dari kalian membuka aplikasi, dengan tanda 🔁 di Riwayat.</li></ol><p>Untuk berhenti, jeda atau hapus aturannya. Transaksi yang sudah tercatat tidak ikut terhapus.</p>']);
+}catch(e){}/* ===== TAHAP 18: RENCANA (TARGET TABUNGAN, UTANG & CICILAN, PENGINGAT) ===== */
+document.head.insertAdjacentHTML('beforeend',`<style>
+.pg-bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:8px 0}
+.pg-bar>i{display:block;height:100%;border-radius:4px;background:var(--g)}
+.rc-ingat{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.4;cursor:pointer}
+.rc-ingat:last-child{border:0}
+.telat{color:var(--red)}
+</style>`);
+S.goals=[];S.ge=[];S.debts=[];S.dp=[];
+const RENC={done:false};
+let GF={id:null},DF={id:null,arah:'utang'};
+const rcP2=n=>String(n).padStart(2,'0');
+const rcHari=()=>ymd(new Date());
+const rcTgl=s=>{const d=pd(s);return d.getDate()+' '+MON[d.getMonth()].slice(0,3)+' '+d.getFullYear()};
+const rcGet=id=>document.getElementById(id)?document.getElementById(id).value:'';
+const rcAngka=id=>parseInt((rcGet(id)||'').replace(/\D/g,''),10);
+
+/* ---------- data ---------- */
+const _lb18=loadBase;
+loadBase=async function(){
+  await _lb18.apply(this,arguments);
+  const q=async(t,urut)=>{try{const {data,error}=await sb.from(t).select('*').eq('book_id',S.bookId).order(urut);return error?[]:data}catch(e){return[]}};
+  const [g,ge,d,dp]=await Promise.all([q('goals','created_at'),q('goal_entries','tanggal'),q('debts','created_at'),q('debt_payments','tanggal')]);
+  S.goals=g;S.ge=ge;S.debts=d;S.dp=dp;
+};
+subscribe=function(){
+  if(S.ch)sb.removeChannel(S.ch);
+  S.ch=sb.channel('buku');
+  ['transactions','transfers','accounts','categories','book_members','budgets','templates','recurring','goals','goal_entries','debts','debt_payments'].forEach(t=>
+    S.ch.on('postgres_changes',{event:'*',schema:'public',table:t},()=>refresh()));
+  S.ch.subscribe();
+};
+
+/* ---------- perhitungan ---------- */
+function goalInfo(g,today){
+  const got=S.ge.filter(e=>e.goal_id===g.id).reduce((s,e)=>s+e.nominal,0);
+  const sisa=Math.max(0,g.target-got),pct=Math.max(0,Math.min(100,Math.round(got/g.target*100)));
+  let perBulan=null,lewat=false,bulan=null;
+  if(g.deadline&&sisa>0){
+    const ms=pd(g.deadline)-pd(today);
+    if(ms<0)lewat=true;
+    else{bulan=Math.max(1,Math.ceil(ms/(30.44*86400000)));perBulan=Math.ceil(sisa/bulan)}
+  }
+  return {got,sisa,pct,selesai:got>=g.target,perBulan,lewat,bulan};
+}
+function debtNext(d,today,sisa){
+  const [ty,tm]=today.split('-').map(Number);
+  let tgl=null,nominal=sisa;
+  if(d.hari_cicilan&&d.cicilan){
+    const bulanIni=today.slice(0,7);
+    const dibayar=S.dp.filter(p=>p.debt_id===d.id&&String(p.tanggal).slice(0,7)===bulanIni).reduce((s,p)=>s+p.nominal,0);
+    let y=ty,m=tm;if(dibayar>=d.cicilan){m++;if(m>12){m=1;y++}}
+    const dim=new Date(y,m,0).getDate();
+    tgl=y+'-'+rcP2(m)+'-'+rcP2(Math.min(d.hari_cicilan,dim));
+    nominal=Math.min(d.cicilan,sisa);
+  }else if(d.jatuh_tempo){tgl=d.jatuh_tempo}
+  else return null;
+  if(d.jatuh_tempo&&tgl>d.jatuh_tempo){tgl=d.jatuh_tempo;nominal=sisa}
+  return {tgl,telat:tgl<today,nominal};
+}
+function debtInfo(d,today){
+  const bayar=S.dp.filter(p=>p.debt_id===d.id).reduce((s,p)=>s+p.nominal,0);
+  const sisa=Math.max(0,d.pokok-bayar),pct=Math.min(100,Math.round(bayar/d.pokok*100));
+  return {bayar,sisa,pct,lunas:sisa<=0,next:sisa>0?debtNext(d,today,sisa):null};
+}
+function rencanaIngat(today){
+  const out=[],hariKe=s=>Math.round((pd(s)-pd(today))/86400000);
+  S.debts.forEach(d=>{
+    const i=debtInfo(d,today);if(!i.next)return;
+    const n=hariKe(i.next.tgl);if(n>14)return;
+    out.push({tgl:i.next.tgl,n,ikon:d.arah==='utang'?'💳':'🤝',teks:(d.arah==='utang'?'Bayar ':'Tagih ')+d.nama,nominal:i.next.nominal,tone:n<0?'telat':n<=3?'segera':'info',aksi:`debtDetail('${d.id}')`});
+  });
+  S.goals.forEach(g=>{
+    const i=goalInfo(g,today);if(i.selesai||!g.deadline)return;
+    const n=hariKe(g.deadline);if(n>30||n<-7)return;
+    out.push({tgl:g.deadline,n,ikon:g.ikon||'🎯',teks:'Batas target "'+g.nama+'"',nominal:i.sisa,tone:n<0?'telat':n<=7?'segera':'info',aksi:`goalDetail('${g.id}')`});
+  });
+  (S.rec||[]).filter(r=>r.aktif).forEach(r=>{
+    const n=hariKe(r.next_due);if(n<0||n>7)return;
+    out.push({tgl:r.next_due,n,ikon:'🔁',teks:r.nama+' (dicatat otomatis)',nominal:r.nominal,tone:'info',aksi:'berList()'});
+  });
+  return out.sort((a,b)=>a.tgl.localeCompare(b.tgl));
+}
+
+/* ---------- tab "Rencana" di Laporan ---------- */
+const _hl18=htmlLaporan;
+htmlLaporan=function(){
+  let h=_hl18();
+  const tab=`<button class="${S.lap==='rencana'?'on':''}" onclick="S.lap='rencana';render()">Rencana</button>`;
+  h=h.replace('</div></div><div style="padding:4px 16px">',()=>tab+'</div></div><div style="padding:4px 16px">');
+  if(S.lap==='rencana'){
+    const i=h.indexOf('<div style="padding:4px 16px">');
+    if(i>=0)h=h.slice(0,i)+'<div style="padding:4px 16px">'+htmlRencana()+'</div>';
+  }
+  return h;
+};
+function htmlRencana(){
+  const today=rcHari(),ing=rencanaIngat(today);
+  let h=`<div class="card"><b>🔔 Pengingat</b>`+(ing.length?ing.map(i=>{
+    const w=i.n<0?`terlambat ${-i.n} hari`:i.n===0?'hari ini':i.n===1?'besok':`${i.n} hari lagi`;
+    return `<div class="rc-ingat" onclick="${i.aksi}"><span style="font-size:18px">${i.ikon}</span><div style="flex:1"><b class="${i.tone==='telat'?'telat':''}">${esc(i.teks)}</b><br><span class="mut">${rcTgl(i.tgl)} · ${w}</span></div><b>${rp(i.nominal)}</b></div>`;
+  }).join(''):'<p class="mut" style="margin:8px 0 0">Tidak ada yang jatuh tempo dalam waktu dekat ✅</p>')+'</div>';
+
+  h+=`<div class="shh" style="margin:16px 0 4px"><b>🎯 Target tabungan</b><button class="btn sm" style="margin:0" onclick="goalForm()">＋ Baru</button></div>`;
+  if(!S.goals.length)h+='<p class="mut">Belum ada target. Mulai dari yang kecil, misalnya dana darurat atau liburan.</p>';
+  S.goals.forEach(g=>{
+    const i=goalInfo(g,today);
+    h+=`<div class="card" style="cursor:pointer" onclick="goalDetail('${g.id}')"><div class="shh"><b>${esc(g.ikon||'🎯')} ${esc(g.nama)}</b><span class="${i.selesai?'pos':'mut'}">${i.selesai?'Tercapai 🎉':i.pct+'%'}</span></div>
+    <div class="pg-bar"><i style="width:${i.pct}%"></i></div>
+    <div class="mut">${rp(i.got)} dari ${rp(g.target)}${g.deadline?' · sampai '+rcTgl(g.deadline):''}</div>
+    ${(!i.selesai&&i.perBulan)?`<div class="mut">Perlu menabung <b>${rp(i.perBulan)}</b> per bulan (${i.bulan} bulan lagi)</div>`:''}
+    ${(i.lewat&&!i.selesai)?'<div class="telat" style="font-size:13px">Batas waktu sudah lewat</div>':''}
+    ${i.selesai?'':`<button class="btn sm" style="margin:8px 0 0" onclick="event.stopPropagation();goalSetor('${g.id}','setor')">＋ Setor</button>`}</div>`;
+  });
+
+  h+=`<div class="shh" style="margin:16px 0 4px"><b>💳 Utang &amp; cicilan</b><button class="btn sm" style="margin:0" onclick="debtForm()">＋ Baru</button></div>`;
+  if(!S.debts.length)h+='<p class="mut">Belum ada. Catat cicilan motor, KPR, pinjaman, atau uang yang dipinjam orang lain.</p>';
+  const aktif=S.debts.filter(d=>!debtInfo(d,today).lunas),lunas=S.debts.filter(d=>debtInfo(d,today).lunas);
+  aktif.forEach(d=>{
+    const i=debtInfo(d,today);
+    h+=`<div class="card" style="cursor:pointer" onclick="debtDetail('${d.id}')"><div class="shh"><b>${d.arah==='utang'?'💳':'🤝'} ${esc(d.nama)}</b><span class="mut">${esc(d.pihak||'')}</span></div>
+    <div class="pg-bar"><i style="width:${i.pct}%"></i></div>
+    <div class="mut">Sisa <b>${rp(i.sisa)}</b> dari ${rp(d.pokok)} (${i.pct}% ${d.arah==='utang'?'terbayar':'diterima'})</div>
+    ${i.next?`<div class="${i.next.telat?'telat':'mut'}" style="font-size:13px">${i.next.telat?'Terlambat sejak ':'Berikutnya '}${rcTgl(i.next.tgl)} · ${rp(i.next.nominal)}</div>`:''}</div>`;
+  });
+  if(lunas.length)h+=`<details class="hlp"><summary>✅ Sudah lunas (${lunas.length})</summary>${lunas.map(d=>`<p style="cursor:pointer" onclick="debtDetail('${d.id}')">${esc(d.nama)} · ${rp(d.pokok)}</p>`).join('')}</details>`;
+  return h;
+}
+
+/* ---------- target tabungan ---------- */
+function goalForm(id){
+  const g=id?S.goals.find(x=>x.id===id):null;GF.id=g?g.id:null;
+  $('#sheet').innerHTML=sheetBox(g?'Ubah target':'Target baru',`
+  <label>Nama target</label><input id="gf_nama" maxlength="40" placeholder="mis. Dana darurat, Liburan" value="${esc(g?g.nama:'')}">
+  <label>Ikon (satu emoji)</label><input id="gf_ikon" maxlength="8" value="${esc(g?g.ikon:'🎯')}">
+  <label>Target dana</label><div class="nom"><span>Rp</span><input id="gf_tgt" inputmode="numeric" placeholder="0" oninput="fmtNom(this)" value="${g?fmt(g.target):''}"></div>
+  <label>Batas waktu (opsional)</label><input type="date" id="gf_dl" value="${g&&g.deadline?g.deadline:''}">
+  <button class="btn" onclick="goalSimpan()">Simpan</button>${g?'<button class="btn del" onclick="goalHapus()">Hapus target</button>':''}`);
+}
+async function goalSimpan(){
+  const nama=rcGet('gf_nama').trim(),target=rcAngka('gf_tgt');
+  if(!nama)return toast('Isi nama target');
+  if(!(target>0))return toast('Isi target dana');
+  const p={book_id:S.bookId,nama,ikon:rcGet('gf_ikon').trim()||'🎯',target,deadline:rcGet('gf_dl')||null};
+  const r=GF.id?await sb.from('goals').update(p).eq('id',GF.id):await sb.from('goals').insert(p);
+  if(r.error)return toast(pesan(r.error));
+  closeForm();toast('Target tersimpan ✓');await loadBase();render();
+}
+async function goalHapus(){
+  if(!confirm('Hapus target ini beserta riwayat setorannya?'))return;
+  const {error}=await sb.from('goals').delete().eq('id',GF.id);
+  if(error)return toast(pesan(error));
+  closeForm();toast('Target dihapus');await loadBase();render();
+}
+function goalDetail(id){
+  const g=S.goals.find(x=>x.id===id);if(!g)return;
+  const i=goalInfo(g,rcHari()),L=S.ge.filter(e=>e.goal_id===id).sort((a,b)=>String(b.tanggal).localeCompare(String(a.tanggal))||String(b.created_at).localeCompare(String(a.created_at))).slice(0,15);
+  $('#sheet').innerHTML=sheetBox(esc(g.ikon||'🎯')+' '+esc(g.nama),`
+  <div class="pg-bar"><i style="width:${i.pct}%"></i></div>
+  <p><b>${rp(i.got)}</b> dari ${rp(g.target)} (${i.pct}%)${i.selesai?' · <b class="pos">Tercapai 🎉</b>':' · kurang <b>'+rp(i.sisa)+'</b>'}</p>
+  ${g.deadline?`<p class="mut">Batas waktu ${rcTgl(g.deadline)}${i.perBulan?' · perlu <b>'+rp(i.perBulan)+'</b> per bulan':''}</p>`:''}
+  <div style="display:flex;gap:8px"><button class="btn" style="margin:6px 0" onclick="goalSetor('${id}','setor')">＋ Setor</button><button class="btn out" style="margin:6px 0" onclick="goalSetor('${id}','tarik')" ${i.got>0?'':'disabled'}>－ Tarik</button></div>
+  <b>Riwayat</b>${L.length?L.map(e=>`<div class="row" style="border-radius:10px;margin:6px 0;cursor:default"><div class="mid"><b class="${e.nominal>0?'pos':'neg'}">${e.nominal>0?'+':'-'}${rp(Math.abs(e.nominal))}</b><span>${rcTgl(e.tanggal)}${e.catatan?' · '+esc(e.catatan):''}</span></div><button class="x" onclick="goalHapusEntri('${id}','${e.id}')" aria-label="Hapus">🗑️</button></div>`).join(''):'<p class="mut">Belum ada setoran.</p>'}
+  <button class="btn out" onclick="goalForm('${id}')">✏️ Ubah target</button>`);
+}
+function goalSetor(id,mode){
+  const g=S.goals.find(x=>x.id===id);if(!g)return;
+  const tarik=mode==='tarik';
+  $('#sheet').innerHTML=sheetBox((tarik?'Tarik dari ':'Setor ke ')+esc(g.nama),`
+  <p class="mut">Ini pencatatan tabungan virtual. Uang aslinya tetap di rekeningmu, dan tidak masuk ke pemasukan atau pengeluaran.</p>
+  <label>Nominal</label><div class="nom"><span>Rp</span><input id="gs_nom" inputmode="numeric" placeholder="0" oninput="fmtNom(this)"></div>
+  <label>Tanggal</label><input type="date" id="gs_tgl" value="${rcHari()}">
+  <label>Catatan</label><input id="gs_cat" maxlength="100" placeholder="Opsional">
+  <button class="btn" onclick="goalSetorSimpan('${id}','${mode}')">${tarik?'Tarik':'Setor'}</button>`);
+  setTimeout(()=>{const n=document.getElementById('gs_nom');if(n)n.focus()},60);
+}
+async function goalSetorSimpan(id,mode){
+  const n=rcAngka('gs_nom'),tgl=rcGet('gs_tgl');
+  if(!(n>0))return toast('Isi nominal dulu');
+  if(!tgl)return toast('Isi tanggal');
+  const {error}=await sb.from('goal_entries').insert({book_id:S.bookId,goal_id:id,nominal:mode==='tarik'?-n:n,tanggal:tgl,catatan:rcGet('gs_cat').trim()||null});
+  if(error)return toast(pesan(error));
+  toast(mode==='tarik'?'Penarikan dicatat':'Setoran dicatat ✓');
+  await loadBase();render();goalDetail(id);
+}
+async function goalHapusEntri(id,eid){
+  if(!confirm('Hapus catatan ini?'))return;
+  const {error}=await sb.from('goal_entries').delete().eq('id',eid);
+  if(error)return toast(pesan(error));
+  await loadBase();render();goalDetail(id);
+}
+
+/* ---------- utang & cicilan ---------- */
+function debtForm(id){
+  const d=id?S.debts.find(x=>x.id===id):null;
+  DF={id:d?d.id:null,arah:d?d.arah:'utang'};
+  const sudah=d?S.dp.some(p=>p.debt_id===d.id):false;
+  $('#sheet').innerHTML=sheetBox(d?'Ubah utang':'Utang / piutang baru',`
+  <div class="seg2"><button id="da_utang" onclick="debtArah('utang')">Utang kami</button><button id="da_piutang" onclick="debtArah('piutang')">Piutang</button></div>
+  <div class="mut" id="da_ket" style="font-size:12px"></div>
+  <label>Nama</label><input id="df_nama" maxlength="40" placeholder="mis. Cicilan motor, Pinjaman Andi" value="${esc(d?d.nama:'')}">
+  <label>Pihak (opsional)</label><input id="df_pihak" maxlength="40" placeholder="mis. Adira, Andi" value="${esc(d&&d.pihak?d.pihak:'')}">
+  <label>Total pokok</label><div class="nom"><span>Rp</span><input id="df_pokok" inputmode="numeric" placeholder="0" oninput="fmtNom(this)" value="${d?fmt(d.pokok):''}"></div>
+  <label>Cicilan per bulan (opsional)</label><div class="nom"><span>Rp</span><input id="df_cic" inputmode="numeric" placeholder="0" oninput="fmtNom(this)" value="${d&&d.cicilan?fmt(d.cicilan):''}"></div>
+  <label>Tanggal cicilan tiap bulan, 1-31 (opsional)</label><input id="df_hari" inputmode="numeric" maxlength="2" placeholder="mis. 25" value="${d&&d.hari_cicilan?d.hari_cicilan:''}">
+  <label>Jatuh tempo terakhir (opsional)</label><input type="date" id="df_jt" value="${d&&d.jatuh_tempo?d.jatuh_tempo:''}">
+  <label>Catatan</label><input id="df_cat" maxlength="200" placeholder="Opsional" value="${esc(d&&d.catatan?d.catatan:'')}">
+  ${d&&sudah?'<div class="mut" style="font-size:12px;margin-top:6px">Total pokok tidak bisa lebih kecil dari yang sudah dibayar.</div>':''}
+  <button class="btn" onclick="debtSimpan()">Simpan</button>${d?'<button class="btn del" onclick="debtHapus()">Hapus</button>':''}`);
+  debtArah(DF.arah);
+}
+function debtArah(a){
+  DF.arah=a;
+  ['utang','piutang'].forEach(k=>{const b=document.getElementById('da_'+k);if(b)b.classList.toggle('on',k===a)});
+  const k=document.getElementById('da_ket');
+  if(k)k.textContent=a==='utang'?'Kita yang berutang dan harus membayar (cicilan, pinjaman).':'Orang lain berutang kepada kita dan akan membayar.';
+}
+async function debtSimpan(){
+  const nama=rcGet('df_nama').trim(),pokok=rcAngka('df_pokok'),cic=rcAngka('df_cic'),hari=parseInt(rcGet('df_hari'),10);
+  if(!nama)return toast('Isi nama');
+  if(!(pokok>0))return toast('Isi total pokok');
+  if(rcGet('df_hari')&&!(hari>=1&&hari<=31))return toast('Tanggal cicilan harus 1 sampai 31');
+  if((cic>0)!==(hari>=1))return toast('Isi cicilan per bulan dan tanggalnya, atau kosongkan keduanya');
+  const p={book_id:S.bookId,nama,arah:DF.arah,pihak:rcGet('df_pihak').trim()||null,pokok,cicilan:cic>0?cic:null,hari_cicilan:hari>=1?hari:null,jatuh_tempo:rcGet('df_jt')||null,catatan:rcGet('df_cat').trim()||null};
+  const r=DF.id?await sb.from('debts').update(p).eq('id',DF.id):await sb.from('debts').insert(p);
+  if(r.error)return toast(pesan(r.error));
+  closeForm();toast('Tersimpan ✓');await loadBase();render();
+}
+async function debtHapus(){
+  if(!confirm('Hapus data ini beserta riwayat pembayarannya? Transaksi yang sudah tercatat di Riwayat tetap ada.'))return;
+  const {error}=await sb.from('debts').delete().eq('id',DF.id);
+  if(error)return toast(pesan(error));
+  closeForm();toast('Dihapus');await loadBase();render();
+}
+function debtDetail(id){
+  const d=S.debts.find(x=>x.id===id);if(!d)return;
+  const i=debtInfo(d,rcHari()),L=S.dp.filter(p=>p.debt_id===id).sort((a,b)=>String(b.tanggal).localeCompare(String(a.tanggal))||String(b.created_at).localeCompare(String(a.created_at)));
+  const kata=d.arah==='utang'?['Bayar','terbayar']:['Terima pembayaran','diterima'];
+  $('#sheet').innerHTML=sheetBox((d.arah==='utang'?'💳 ':'🤝 ')+esc(d.nama),`
+  <div class="pg-bar"><i style="width:${i.pct}%"></i></div>
+  <p>Sisa <b>${rp(i.sisa)}</b> dari ${rp(d.pokok)} (${i.pct}% ${kata[1]})${i.lunas?' · <b class="pos">Lunas 🎉</b>':''}</p>
+  ${d.pihak?`<p class="mut">Pihak: ${esc(d.pihak)}</p>`:''}
+  ${d.cicilan?`<p class="mut">Cicilan ${rp(d.cicilan)} tiap tanggal ${d.hari_cicilan}</p>`:''}
+  ${i.next?`<p class="${i.next.telat?'telat':'mut'}">${i.next.telat?'Terlambat sejak ':'Berikutnya '}${rcTgl(i.next.tgl)} · ${rp(i.next.nominal)}</p>`:''}
+  ${i.lunas?'':`<button class="btn" onclick="debtBayar('${id}')">${kata[0]}</button>`}
+  <b>Riwayat pembayaran</b>${L.length?L.map(p=>`<div class="row" style="border-radius:10px;margin:6px 0;cursor:default"><div class="mid"><b>${rp(p.nominal)}</b><span>${rcTgl(p.tanggal)}${p.catatan?' · '+esc(p.catatan):''}${p.transaction_id?' · ada di Riwayat':''}</span></div><button class="x" onclick="debtHapusBayar('${id}','${p.id}')" aria-label="Hapus">🗑️</button></div>`).join(''):'<p class="mut">Belum ada pembayaran.</p>'}
+  <button class="btn out" onclick="debtForm('${id}')">✏️ Ubah</button>`);
+}
+function debtBayar(id){
+  const d=S.debts.find(x=>x.id===id);if(!d)return;
+  const i=debtInfo(d,rcHari()),saran=i.next?i.next.nominal:i.sisa;
+  const utang=d.arah==='utang';
+  $('#sheet').innerHTML=sheetBox((utang?'Bayar ':'Terima untuk ')+esc(d.nama),`
+  <label>Nominal (sisa ${rp(i.sisa)})</label><div class="nom"><span>Rp</span><input id="db_nom" inputmode="numeric" placeholder="0" oninput="fmtNom(this)" value="${saran?fmt(saran):''}"></div>
+  <label>Tanggal</label><input type="date" id="db_tgl" value="${rcHari()}">
+  <label>Catatan</label><input id="db_cat" maxlength="100" placeholder="Opsional">
+  <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;color:var(--tx)"><input type="checkbox" id="db_tx" style="width:20px;height:20px;margin:0" checked onchange="document.getElementById('db_acc_box').style.display=this.checked?'block':'none'"> Catat juga di Riwayat sebagai ${utang?'pengeluaran':'pemasukan'}</label>
+  <div id="db_acc_box"><label>Rekening</label><select id="db_acc">${S.accts.map(a=>`<option value="${a.id}">${esc(a.nama)}</option>`).join('')}</select></div>
+  <button class="btn" id="db_btn" onclick="debtBayarSimpan('${id}')">${utang?'Bayar':'Simpan'}</button>`);
+}
+async function debtBayarSimpan(id){
+  const n=rcAngka('db_nom'),tgl=rcGet('db_tgl');
+  if(!(n>0))return toast('Isi nominal dulu');
+  if(!tgl)return toast('Isi tanggal');
+  const cek=document.getElementById('db_tx'),btn=document.getElementById('db_btn');
+  if(btn)btn.disabled=true;
+  const {error}=await sb.rpc('bayar_utang',{p_debt:id,p_nominal:n,p_tanggal:tgl,p_catatan:rcGet('db_cat').trim()||null,p_account:(cek&&cek.checked)?rcGet('db_acc'):null});
+  if(error){if(btn)btn.disabled=false;return toast(/melebihi/i.test(error.message||'')?'Nominal melebihi sisa':pesan(error))}
+  toast('Pembayaran dicatat ✓');
+  await loadBase();await loadTx();render();debtDetail(id);
+}
+async function debtHapusBayar(id,pid){
+  if(!confirm('Hapus pembayaran ini? Kalau tercatat di Riwayat, transaksinya ikut dihapus.'))return;
+  const {error}=await sb.rpc('hapus_bayar_utang',{p_pay:pid});
+  if(error)return toast(pesan(error));
+  await loadBase();await loadTx();render();debtDetail(id);
+}
+
+/* ---------- Mumu mengingatkan & asisten tahu rencana ---------- */
+function rencanaMumu(){
+  try{
+    const today=rcHari();
+    if(muGet('ckb_ingat')===today)return;
+    const L=rencanaIngat(today).filter(i=>i.tone!=='info');
+    if(!L.length)return;
+    muSet('ckb_ingat',today);
+    const i=L[0],w=i.n<0?'sudah terlambat':i.n===0?'jatuh tempo hari ini':i.n===1?'jatuh tempo besok':i.n+' hari lagi';
+    mumuSay('Pengingat: <b>'+esc(i.teks)+'</b> '+w+' ('+rp(i.nominal)+')'+(L.length>1?' dan '+(L.length-1)+' lainnya':'')+'.',
+      {mood:i.n<0?'worry':'normal',force:true,ms:10000,act:{label:'Lihat',fn:()=>{S.tab='laporan';S.lap='rencana';render()}}});
+  }catch(e){}
+}
+const _rR=render;
+render=function(){
+  _rR();
+  if(S.bookId&&!RENC.done){RENC.done=true;setTimeout(rencanaMumu,9000)}
+};
+if(typeof mcKonteks==='function'){
+  const _mk18=mcKonteks;
+  mcKonteks=async function(){
+    const c=await _mk18.apply(this,arguments),t=rcHari();
+    c.target_tabungan=S.goals.map(g=>{const i=goalInfo(g,t);return{nama:g.nama,target:g.target,terkumpul:i.got,persen:i.pct,batas_waktu:g.deadline||null,perlu_per_bulan:i.perBulan}});
+    c.utang_piutang=S.debts.map(d=>{const i=debtInfo(d,t);return{nama:d.nama,jenis:d.arah==='utang'?'utang kami':'piutang (orang lain berutang ke kami)',pihak:d.pihak||null,pokok:d.pokok,sisa:i.sisa,cicilan_bulanan:d.cicilan||null,berikutnya:i.next?i.next.tgl:null}});
+    return c;
+  };
+}
+try{
+  MU_HELP.push(['Cara membuat target tabungan','<ol><li>Buka <b>Laporan → Rencana</b>, lalu <b>＋ Baru</b> di bagian Target tabungan.</li><li>Isi nama, target dana, dan batas waktu (opsional).</li><li>Ketuk <b>＋ Setor</b> setiap kali menabung. Aplikasi menghitung berapa yang perlu ditabung per bulan.</li></ol><p>Ini pencatatan virtual, tidak mengubah saldo rekening.</p>']);
+  MU_HELP.push(['Cara mencatat utang atau cicilan','<ol><li>Buka <b>Laporan → Rencana</b>, lalu <b>＋ Baru</b> di bagian Utang &amp; cicilan.</li><li>Pilih <b>Utang kami</b> atau <b>Piutang</b>, isi total pokok, cicilan per bulan, dan tanggalnya.</li><li>Ketuk utangnya lalu <b>Bayar</b>. Centang "Catat juga di Riwayat" supaya ikut tercatat sebagai pengeluaran.</li></ol>']);
 }catch(e){}</script>
 </body>
 </html>
