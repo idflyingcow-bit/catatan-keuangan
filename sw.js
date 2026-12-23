@@ -1,4 +1,4 @@
-const V = 'ckb-v3';
+const V = 'ckb-v5';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -12,10 +12,11 @@ self.addEventListener('activate', e => {
   );
 });
 // Buka cepat dari cache, sambil diam-diam mengambil versi terbaru untuk pembukaan berikutnya.
-// Data Supabase tidak pernah disimpan di sini.
+// Data Supabase tidak pernah disimpan di sini. Permintaan cek versi (?_chk=) selalu ke jaringan.
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET') return;
+  if (u.searchParams.has('_chk')) return;
   if (u.origin !== location.origin && u.hostname !== 'cdn.jsdelivr.net') return;
   e.respondWith(caches.match(r).then(hit => {
     const net = fetch(r).then(res => {
