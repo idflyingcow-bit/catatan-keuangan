@@ -4,5 +4,5 @@
    JANGAN pernah menaruh "Secret key" atau kunci Gemini (AIza...) di sini. */
 window.APP_CONFIG = {
   SUPABASE_URL: 'https://fttzazlhfkyxtkxrfkbt.supabase.co',
-  SUPABASE_KEY: 'ISI_KUNCI_PUBLISHABLE_DI_SINI'
+  SUPABASE_KEY: 'sb_publishable_XQoERqcHhVHTaWlbIQEGqw_BeU_bl5o'
 };
